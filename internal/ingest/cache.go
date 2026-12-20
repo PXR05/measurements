@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"measurements/internal/storage"
 )
 
 type resource struct {
@@ -26,10 +28,11 @@ type resource struct {
 }
 
 type cache struct {
-	root             string
-	client           *http.Client
-	offline, refresh bool
-	writeMu          sync.Mutex
+	root         string
+	client       *http.Client
+	offline      bool
+	refreshSince time.Time
+	writeMu      sync.Mutex
 }
 
 type cacheError struct{ error }
@@ -41,7 +44,7 @@ func (c *cache) persist(r resource, index string) error {
 	object := filepath.Join(c.root, r.BodyPath)
 	old, err := os.ReadFile(object)
 	if os.IsNotExist(err) {
-		err = atomicWrite(object, r.Body)
+		err = storage.AtomicWrite(object, r.Body)
 	} else if err == nil && digest(old) != r.SHA256 {
 		err = fmt.Errorf("cache checksum mismatch: %s", object)
 	}
@@ -56,10 +59,10 @@ func (c *cache) persist(r resource, index string) error {
 		digest([]byte(r.URL)),
 		r.FetchedAt.Format("20060102T150405.000000000")+".json",
 	)
-	if err = atomicWrite(archive, meta); err != nil {
+	if err = storage.AtomicWrite(archive, meta); err != nil {
 		return cacheError{err}
 	}
-	if err = atomicWrite(index, meta); err != nil {
+	if err = storage.AtomicWrite(index, meta); err != nil {
 		return cacheError{err}
 	}
 
@@ -68,57 +71,46 @@ func (c *cache) persist(r resource, index string) error {
 
 func digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
-func atomicWrite(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
+func (c *cache) reject(address string, err error) error {
+	if !c.offline {
+		path := filepath.Join(c.root, "urls", digest([]byte(address))+".json")
+		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+			return fmt.Errorf("%w (cache reset: %v)", err, removeErr)
+		}
 	}
+	return err
+}
 
-	f, err := os.CreateTemp(filepath.Dir(path), ".ingest-*")
+func (c *cache) read(r resource) (resource, error) {
+	body, err := os.ReadFile(filepath.Join(c.root, r.BodyPath))
 	if err != nil {
-		return err
+		return r, cacheError{err}
 	}
-
-	defer os.Remove(f.Name())
-
-	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return err
+	if digest(body) != r.SHA256 {
+		return r, cacheError{fmt.Errorf("cache checksum mismatch: %s", r.URL)}
 	}
-
-	if err = f.Close(); err != nil {
-		return err
-	}
-
-	return os.Rename(f.Name(), path)
+	r.Body = body
+	return r, nil
 }
 
 func (c *cache) fetch(ctx context.Context, address string) (resource, error) {
 	index := filepath.Join(c.root, "urls", digest([]byte(address))+".json")
-
-	if !c.refresh || c.offline {
-		data, err := os.ReadFile(index)
-
-		if err == nil {
-			var r resource
-			if err = json.Unmarshal(data, &r); err != nil {
-				return r, cacheError{err}
-			}
-
-			r.Body, err = os.ReadFile(filepath.Join(c.root, r.BodyPath))
-			if err != nil {
-				return r, cacheError{err}
-			}
-
-			if digest(r.Body) != r.SHA256 {
-				return r, cacheError{fmt.Errorf("cache checksum mismatch: %s", address)}
-			}
-
-			return r, nil
+	var cached resource
+	data, err := os.ReadFile(index)
+	if err == nil {
+		if err = json.Unmarshal(data, &cached); err != nil {
+			return cached, cacheError{err}
 		}
-
-		if !os.IsNotExist(err) {
-			return resource{}, cacheError{err}
+		if c.offline {
+			return c.read(cached)
 		}
+		if _, err = os.Stat(filepath.Join(c.root, cached.BodyPath)); os.IsNotExist(err) {
+			cached = resource{}
+		} else if !cached.FetchedAt.Before(c.refreshSince) && (cached.Status == 200 || cached.Status == 404) {
+			return c.read(cached)
+		}
+	} else if !os.IsNotExist(err) {
+		return cached, cacheError{err}
 	}
 
 	if c.offline {
@@ -133,6 +125,14 @@ func (c *cache) fetch(ctx context.Context, address string) (resource, error) {
 		}
 
 		req.Header.Set("User-Agent", "measurements-seeder/1.0")
+		if cached.Status == 200 {
+			if tag := cached.Headers.Get("ETag"); tag != "" {
+				req.Header.Set("If-None-Match", tag)
+			}
+			if date := cached.Headers.Get("Last-Modified"); date != "" {
+				req.Header.Set("If-Modified-Since", date)
+			}
+		}
 		resp, err := c.client.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -149,6 +149,14 @@ func (c *cache) fetch(ctx context.Context, address string) (resource, error) {
 				return r, readErr
 			}
 
+			if resp.StatusCode == http.StatusNotModified && cached.Status == 200 {
+				cached.FetchedAt = time.Now().UTC()
+				data, _ := json.Marshal(cached)
+				if err = storage.AtomicWrite(index, data); err != nil {
+					return cached, cacheError{err}
+				}
+				return c.read(cached)
+			}
 			r = resource{
 				URL:       address,
 				FinalURL:  resp.Request.URL.String(),
@@ -160,10 +168,11 @@ func (c *cache) fetch(ctx context.Context, address string) (resource, error) {
 			}
 			r.BodyPath = filepath.Join("objects", r.SHA256+".body")
 
-			if err = c.persist(r, index); err != nil {
-				return r, err
+			if r.Status == 200 || r.Status == 404 {
+				if err = c.persist(r, index); err != nil {
+					return r, err
+				}
 			}
-
 			if resp.StatusCode != 429 && resp.StatusCode < 500 || attempt == 2 {
 				return r, nil
 			}

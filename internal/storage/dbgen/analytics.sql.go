@@ -10,177 +10,111 @@ import (
 	"database/sql"
 )
 
-const clearIEMConsensus = `-- name: ClearIEMConsensus :exec
+const ClearConsensus = `-- name: ClearConsensus :exec
 DELETE FROM iem_consensus
 `
 
-func (q *Queries) ClearIEMConsensus(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, clearIEMConsensus)
+func (q *Queries) ClearConsensus(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, ClearConsensus)
 	return err
 }
 
-const clearIEMSimilarities = `-- name: ClearIEMSimilarities :exec
+const ClearSimilarities = `-- name: ClearSimilarities :exec
 DELETE FROM iem_similarities
 `
 
-func (q *Queries) ClearIEMSimilarities(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, clearIEMSimilarities)
+func (q *Queries) ClearSimilarities(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, ClearSimilarities)
 	return err
 }
 
-const countIEMSimilarities = `-- name: CountIEMSimilarities :one
-SELECT count(*)
-FROM iem_similarities
-WHERE brand_key = ?1 AND iem_key = ?2
-  AND (?3 = '' OR rig_type = ?3)
-  AND (?4 IS NULL OR (similar_price_usd IS NOT NULL AND similar_price_usd <= ?4))
+const InsertConsensus = `-- name: InsertConsensus :exec
+INSERT INTO iem_consensus
+ (brand_key, iem_key, rig_type, source_count, measurement_count, spread_db,
+  median_curve, min_curve, max_curve, p25_curve, p75_curve)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
-type CountIEMSimilaritiesParams struct {
-	BrandKey    string
-	IEMKey      string
-	RigType     string
-	MaxPriceUSD sql.NullFloat64
+type InsertConsensusParams struct {
+	BrandKey         string
+	IEMKey           string
+	RigType          string
+	SourceCount      int64
+	MeasurementCount int64
+	SpreadDB         float64
+	MedianCurve      []byte
+	MinCurve         []byte
+	MaxCurve         []byte
+	P25Curve         []byte
+	P75Curve         []byte
 }
 
-func (q *Queries) CountIEMSimilarities(ctx context.Context, arg CountIEMSimilaritiesParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countIEMSimilarities,
+func (q *Queries) InsertConsensus(ctx context.Context, arg InsertConsensusParams) error {
+	_, err := q.db.ExecContext(ctx, InsertConsensus,
 		arg.BrandKey,
 		arg.IEMKey,
 		arg.RigType,
-		arg.MaxPriceUSD,
+		arg.SourceCount,
+		arg.MeasurementCount,
+		arg.SpreadDB,
+		arg.MedianCurve,
+		arg.MinCurve,
+		arg.MaxCurve,
+		arg.P25Curve,
+		arg.P75Curve,
 	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const getMeasurementCurve = `-- name: GetMeasurementCurve :one
-SELECT measurement_id, norm_offset_db, curve
-FROM measurement_curves
-WHERE measurement_id = ?1 AND length(curve) > 0
-`
-
-func (q *Queries) GetMeasurementCurve(ctx context.Context, measurementID int64) (MeasurementCurve, error) {
-	row := q.db.QueryRowContext(ctx, getMeasurementCurve, measurementID)
-	var i MeasurementCurve
-	err := row.Scan(&i.MeasurementID, &i.NormOffsetDB, &i.Curve)
-	return i, err
-}
-
-const hasIEMConsensus = `-- name: HasIEMConsensus :one
-SELECT EXISTS(SELECT 1 FROM iem_consensus LIMIT 1)
-`
-
-func (q *Queries) HasIEMConsensus(ctx context.Context) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasIEMConsensus)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const insertIEMConsensusBatch = `-- name: InsertIEMConsensusBatch :exec
-INSERT INTO iem_consensus (
-    brand_key, iem_key, rig_type, source_count, measurement_count, spread_db,
-    median_curve, min_curve, max_curve, p25_curve, p75_curve
-)
-SELECT
-    json_extract(value, '$[0]'),
-    json_extract(value, '$[1]'),
-    json_extract(value, '$[2]'),
-    CAST(json_extract(value, '$[3]') AS INTEGER),
-    CAST(json_extract(value, '$[4]') AS INTEGER),
-    CAST(json_extract(value, '$[5]') AS REAL),
-    unhex(json_extract(value, '$[6]')),
-    unhex(json_extract(value, '$[7]')),
-    unhex(json_extract(value, '$[8]')),
-    unhex(json_extract(value, '$[9]')),
-    unhex(json_extract(value, '$[10]'))
-FROM json_each(?1)
-`
-
-func (q *Queries) InsertIEMConsensusBatch(ctx context.Context, rowsJSON string) error {
-	_, err := q.db.ExecContext(ctx, insertIEMConsensusBatch, rowsJSON)
 	return err
 }
 
-const insertIEMSimilaritiesBatch = `-- name: InsertIEMSimilaritiesBatch :exec
-INSERT INTO iem_similarities (
-    brand_key, iem_key, rig_type, rank,
-    similar_brand_key, similar_iem_key, similar_brand, similar_name,
-    similar_source_count, similar_price_usd, distance_db
-)
-SELECT
-    json_extract(value, '$[0]'),
-    json_extract(value, '$[1]'),
-    json_extract(value, '$[2]'),
-    CAST(json_extract(value, '$[3]') AS INTEGER),
-    json_extract(value, '$[4]'),
-    json_extract(value, '$[5]'),
-    json_extract(value, '$[6]'),
-    json_extract(value, '$[7]'),
-    CAST(json_extract(value, '$[8]') AS INTEGER),
-    CAST(json_extract(value, '$[9]') AS REAL),
-    CAST(json_extract(value, '$[10]') AS REAL)
-FROM json_each(?1)
+const InsertCurve = `-- name: InsertCurve :exec
+INSERT INTO measurement_curves
+ (measurement_id, norm_offset_db, curve) VALUES (?, ?, ?)
 `
 
-func (q *Queries) InsertIEMSimilaritiesBatch(ctx context.Context, rowsJSON string) error {
-	_, err := q.db.ExecContext(ctx, insertIEMSimilaritiesBatch, rowsJSON)
+func (q *Queries) InsertCurve(ctx context.Context, measurementID int64, normOffsetDB float64, curve []byte) error {
+	_, err := q.db.ExecContext(ctx, InsertCurve, measurementID, normOffsetDB, curve)
 	return err
 }
 
-const listCatalogIEMSummaries = `-- name: ListCatalogIEMSummaries :many
-SELECT brand_key,
-    iem_key,
-    brand,
-    name,
-    count(DISTINCT source_id) AS source_count,
-    avg(price_usd) AS price_usd
-FROM phone_catalog
-GROUP BY brand_key, iem_key
+const InsertSimilarity = `-- name: InsertSimilarity :exec
+INSERT INTO iem_similarities
+ (brand_key, iem_key, rig_type, rank, similar_brand_key, similar_iem_key,
+  similar_brand, similar_name, similar_source_count, similar_price_usd, distance_db)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
-type ListCatalogIEMSummariesRow struct {
-	BrandKey    string
-	IEMKey      string
-	Brand       string
-	Name        string
-	SourceCount int64
-	PriceUSD    sql.NullFloat64
+type InsertSimilarityParams struct {
+	BrandKey           string
+	IEMKey             string
+	RigType            string
+	Rank               int64
+	SimilarBrandKey    string
+	SimilarIEMKey      string
+	SimilarBrand       string
+	SimilarName        string
+	SimilarSourceCount int64
+	SimilarPriceUSD    sql.NullFloat64
+	DistanceDB         float64
 }
 
-func (q *Queries) ListCatalogIEMSummaries(ctx context.Context) ([]ListCatalogIEMSummariesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCatalogIEMSummaries)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListCatalogIEMSummariesRow{}
-	for rows.Next() {
-		var i ListCatalogIEMSummariesRow
-		if err := rows.Scan(
-			&i.BrandKey,
-			&i.IEMKey,
-			&i.Brand,
-			&i.Name,
-			&i.SourceCount,
-			&i.PriceUSD,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) InsertSimilarity(ctx context.Context, arg InsertSimilarityParams) error {
+	_, err := q.db.ExecContext(ctx, InsertSimilarity,
+		arg.BrandKey,
+		arg.IEMKey,
+		arg.RigType,
+		arg.Rank,
+		arg.SimilarBrandKey,
+		arg.SimilarIEMKey,
+		arg.SimilarBrand,
+		arg.SimilarName,
+		arg.SimilarSourceCount,
+		arg.SimilarPriceUSD,
+		arg.DistanceDB,
+	)
+	return err
 }
 
-const listCatalogMeasurementsForAnalytics = `-- name: ListCatalogMeasurementsForAnalytics :many
+const ListCurves = `-- name: ListCurves :many
 SELECT p.brand_key,
     p.iem_key,
     p.record_id,
@@ -188,18 +122,14 @@ SELECT p.brand_key,
     v.ordinal AS variant_ordinal,
     mc.curve
 FROM phone_catalog p
-CROSS JOIN variants v ON v.phone_id = p.record_id
-CROSS JOIN measurements m ON m.variant_id = v.id
-CROSS JOIN measurement_curves mc ON mc.measurement_id = m.id
-WHERE m.point_count > 0 AND length(mc.curve) > 0
-  AND m.id = (
-      SELECT max(m2.id) FROM measurements m2
-      WHERE m2.variant_id = v.id AND m2.channel = m.channel AND m2.sample = m.sample
-  )
+JOIN variants v ON v.phone_id = p.record_id
+JOIN current_measurements m ON m.variant_id = v.id
+JOIN measurement_curves mc ON mc.measurement_id = m.id
+WHERE length(mc.curve) > 0
 ORDER BY p.brand_key, p.iem_key, p.record_id, v.ordinal, m.id
 `
 
-type ListCatalogMeasurementsForAnalyticsRow struct {
+type ListCurvesRow struct {
 	BrandKey       string
 	IEMKey         string
 	RecordID       int64
@@ -208,15 +138,15 @@ type ListCatalogMeasurementsForAnalyticsRow struct {
 	Curve          []byte
 }
 
-func (q *Queries) ListCatalogMeasurementsForAnalytics(ctx context.Context) ([]ListCatalogMeasurementsForAnalyticsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCatalogMeasurementsForAnalytics)
+func (q *Queries) ListCurves(ctx context.Context) ([]ListCurvesRow, error) {
+	rows, err := q.db.QueryContext(ctx, ListCurves)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListCatalogMeasurementsForAnalyticsRow{}
+	items := []ListCurvesRow{}
 	for rows.Next() {
-		var i ListCatalogMeasurementsForAnalyticsRow
+		var i ListCurvesRow
 		if err := rows.Scan(
 			&i.BrandKey,
 			&i.IEMKey,
@@ -238,40 +168,36 @@ func (q *Queries) ListCatalogMeasurementsForAnalytics(ctx context.Context) ([]Li
 	return items, nil
 }
 
-const listIEMConsensus = `-- name: ListIEMConsensus :many
-SELECT brand_key, iem_key, rig_type, source_count, measurement_count, spread_db,
-    median_curve, min_curve, max_curve, p25_curve, p75_curve
-FROM iem_consensus
-WHERE brand_key = ?1 AND iem_key = ?2
-ORDER BY rig_type
+const ListSummaries = `-- name: ListSummaries :many
+SELECT brand_key, iem_key, brand, name, count(DISTINCT source_id) AS source_count, avg(price_usd) AS price_usd
+FROM phone_catalog GROUP BY brand_key, iem_key
 `
 
-type ListIEMConsensusParams struct {
-	BrandKey string
-	IEMKey   string
+type ListSummariesRow struct {
+	BrandKey    string
+	IEMKey      string
+	Brand       string
+	Name        string
+	SourceCount int64
+	PriceUSD    sql.NullFloat64
 }
 
-func (q *Queries) ListIEMConsensus(ctx context.Context, arg ListIEMConsensusParams) ([]IemConsensus, error) {
-	rows, err := q.db.QueryContext(ctx, listIEMConsensus, arg.BrandKey, arg.IEMKey)
+func (q *Queries) ListSummaries(ctx context.Context) ([]ListSummariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, ListSummaries)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []IemConsensus{}
+	items := []ListSummariesRow{}
 	for rows.Next() {
-		var i IemConsensus
+		var i ListSummariesRow
 		if err := rows.Scan(
 			&i.BrandKey,
 			&i.IEMKey,
-			&i.RigType,
+			&i.Brand,
+			&i.Name,
 			&i.SourceCount,
-			&i.MeasurementCount,
-			&i.SpreadDB,
-			&i.MedianCurve,
-			&i.MinCurve,
-			&i.MaxCurve,
-			&i.P25Curve,
-			&i.P75Curve,
+			&i.PriceUSD,
 		); err != nil {
 			return nil, err
 		}
@@ -284,131 +210,4 @@ func (q *Queries) ListIEMConsensus(ctx context.Context, arg ListIEMConsensusPara
 		return nil, err
 	}
 	return items, nil
-}
-
-const listIEMSimilarities = `-- name: ListIEMSimilarities :many
-SELECT rig_type, rank, similar_brand_key, similar_iem_key, similar_brand, similar_name,
-    similar_source_count, similar_price_usd, distance_db
-FROM iem_similarities
-WHERE brand_key = ?1 AND iem_key = ?2
-  AND (?3 = '' OR rig_type = ?3)
-  AND (?4 IS NULL OR (similar_price_usd IS NOT NULL AND similar_price_usd <= ?4))
-ORDER BY distance_db ASC, rank ASC
-LIMIT ?5 OFFSET ?6
-`
-
-type ListIEMSimilaritiesParams struct {
-	BrandKey    string
-	IEMKey      string
-	RigType     string
-	MaxPriceUSD sql.NullFloat64
-	PageLimit   int64
-	PageOffset  int64
-}
-
-type ListIEMSimilaritiesRow struct {
-	RigType            string
-	Rank               int64
-	SimilarBrandKey    string
-	SimilarIEMKey      string
-	SimilarBrand       string
-	SimilarName        string
-	SimilarSourceCount int64
-	SimilarPriceUSD    sql.NullFloat64
-	DistanceDB         float64
-}
-
-func (q *Queries) ListIEMSimilarities(ctx context.Context, arg ListIEMSimilaritiesParams) ([]ListIEMSimilaritiesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listIEMSimilarities,
-		arg.BrandKey,
-		arg.IEMKey,
-		arg.RigType,
-		arg.MaxPriceUSD,
-		arg.PageLimit,
-		arg.PageOffset,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListIEMSimilaritiesRow{}
-	for rows.Next() {
-		var i ListIEMSimilaritiesRow
-		if err := rows.Scan(
-			&i.RigType,
-			&i.Rank,
-			&i.SimilarBrandKey,
-			&i.SimilarIEMKey,
-			&i.SimilarBrand,
-			&i.SimilarName,
-			&i.SimilarSourceCount,
-			&i.SimilarPriceUSD,
-			&i.DistanceDB,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUncomputedMeasurements = `-- name: ListUncomputedMeasurements :many
-SELECT m.id, r.body
-FROM phone_catalog p
-CROSS JOIN variants v ON v.phone_id = p.record_id
-CROSS JOIN measurements m ON m.variant_id = v.id
-CROSS JOIN resources r ON r.id = m.resource_id
-WHERE m.point_count > 0 AND r.status BETWEEN 200 AND 299
-  AND NOT EXISTS (SELECT 1 FROM measurement_curves mc WHERE mc.measurement_id = m.id)
-`
-
-type ListUncomputedMeasurementsRow struct {
-	ID   int64
-	Body []byte
-}
-
-func (q *Queries) ListUncomputedMeasurements(ctx context.Context) ([]ListUncomputedMeasurementsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listUncomputedMeasurements)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListUncomputedMeasurementsRow{}
-	for rows.Next() {
-		var i ListUncomputedMeasurementsRow
-		if err := rows.Scan(&i.ID, &i.Body); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const upsertMeasurementCurvesBatch = `-- name: UpsertMeasurementCurvesBatch :exec
-INSERT INTO measurement_curves (measurement_id, norm_offset_db, curve)
-SELECT
-    CAST(json_extract(value, '$[0]') AS INTEGER),
-    CAST(json_extract(value, '$[1]') AS REAL),
-    unhex(json_extract(value, '$[2]'))
-FROM json_each(?1)
-ON CONFLICT (measurement_id) DO UPDATE SET
-    norm_offset_db = excluded.norm_offset_db,
-    curve = excluded.curve
-`
-
-func (q *Queries) UpsertMeasurementCurvesBatch(ctx context.Context, rowsJSON string) error {
-	_, err := q.db.ExecContext(ctx, upsertMeasurementCurvesBatch, rowsJSON)
-	return err
 }

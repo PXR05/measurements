@@ -1,4 +1,5 @@
-/internal/data/raw_cache/*
-/internal/data/*.sqlite*
-/internal/data/merge-backups/
+/internal/data/
 /archive/
+/api.test
+/cpu.out
+/heap.out

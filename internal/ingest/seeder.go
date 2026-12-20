@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"measurements/internal/storage"
+	"measurements/internal/ingest/squiglink"
 	"measurements/internal/storage/dbgen"
 )
 
@@ -27,9 +27,9 @@ type Options struct {
 	Timeout              time.Duration
 	Offline, Refresh     bool
 	Client               *http.Client
-	Logger               *log.Logger
+	Logger               *slog.Logger
 }
-type Stats struct{ Sources, Phones, Measurements, Failures int }
+type Stats struct{ Sources, Phones, Measurements, Reused, Failures int }
 type seeder struct {
 	db    *sql.DB
 	cache cache
@@ -47,7 +47,8 @@ type measurementResult struct {
 	err      error
 }
 
-func Seed(ctx context.Context, o Options) (stats Stats, retErr error) {
+func Seed(ctx context.Context, o Options) (Stats, error) {
+	var stats Stats
 	if o.RegistryURL == "" {
 		o.RegistryURL = RegistryURL
 	}
@@ -67,10 +68,11 @@ func Seed(ctx context.Context, o Options) (stats Stats, retErr error) {
 		o.Client = &http.Client{Timeout: o.Timeout}
 	}
 	if o.Logger == nil {
-		o.Logger = log.Default()
+		o.Logger = slog.Default()
 	}
 
-	db, err := openStore(filepath.Join(o.DataDir, "measurements.sqlite"))
+	base := filepath.Join(o.DataDir, "measurements.sqlite")
+	db, err := openStore(base)
 	if err != nil {
 		return stats, err
 	}
@@ -83,65 +85,66 @@ func Seed(ctx context.Context, o Options) (stats Stats, retErr error) {
 			root:    filepath.Join(o.DataDir, "raw_cache"),
 			client:  o.Client,
 			offline: o.Offline,
-			refresh: o.Refresh,
 		},
 	}
 
-	s.run, err = dbgen.New(db).CreateRun(ctx, time.Now().UTC().Format(time.RFC3339))
+	if err = s.resume(ctx); err != nil {
+		return stats, err
+	}
+	q := dbgen.New(db)
+	s.run, err = q.StartRun(ctx, time.Now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return stats, err
 	}
 
-	defer func() {
-		status := "complete"
-		if retErr != nil {
-			status = "failed"
-		} else if s.stats.Failures > 0 {
-			status = "complete_with_issues"
-		}
-		err := dbgen.New(db).FinishRun(context.Background(), dbgen.FinishRunParams{
-			FinishedAt: sql.NullString{
-				String: time.Now().UTC().Format(time.RFC3339),
-				Valid:  true,
-			},
-			Status: status,
-			ID:     s.run,
-		})
-		if err != nil {
-			retErr = errors.Join(retErr, err)
-		}
-		stats = s.stats
-	}()
+	err = s.importSources(ctx)
+	if err == nil && s.stats.Sources == 0 {
+		err = errors.New("no usable sources")
+	}
+	status := "complete"
+	if err != nil {
+		status = "failed"
+	} else if s.stats.Failures > 0 {
+		status = "complete_with_issues"
+	}
+	finishErr := q.FinishRun(context.Background(), sql.NullString{String: time.Now().UTC().Format(time.RFC3339), Valid: true}, status, s.run)
+	if err != nil || finishErr != nil {
+		return s.stats, errors.Join(err, finishErr)
+	}
+	return s.stats, s.publish(ctx, base)
+}
 
+func (s *seeder) importSources(ctx context.Context) error {
+	o, db := s.opts, s.db
 	r, err := s.cache.fetch(ctx, o.RegistryURL)
 	if err != nil {
-		return stats, err
+		return err
 	}
 
 	rid, err := saveResource(ctx, db, r)
 	if err != nil {
-		return stats, err
+		return err
 	}
 
 	if r.Status != http.StatusOK {
-		return stats, fmt.Errorf("registry: HTTP %d", r.Status)
+		return s.cache.reject(r.URL, fmt.Errorf("registry: HTTP %d", r.Status))
 	}
 
 	var sites []json.RawMessage
 	if err = json.Unmarshal(r.Body, &sites); err != nil {
-		return stats, fmt.Errorf("registry: %w", err)
+		return s.cache.reject(r.URL, fmt.Errorf("registry: %w", err))
 	}
 
 	matched := false
 	for i, raw := range sites {
 		if err = ctx.Err(); err != nil {
-			return stats, err
+			return err
 		}
 
-		var site SquigSite
+		var site squiglink.Site
 		if err = json.Unmarshal(raw, &site); err != nil {
 			if err = s.issue(ctx, r.URL, fmt.Errorf("site %d: %w", i, err)); err != nil {
-				return stats, err
+				return err
 			}
 			continue
 		}
@@ -151,70 +154,49 @@ func Seed(ctx context.Context, o Options) (stats Stats, retErr error) {
 		}
 		matched = true
 
-		sid, err := dbgen.New(db).UpsertSite(
-			ctx,
-			dbgen.UpsertSiteParams{
-				RegistryResourceID: rid,
-				Ordinal:            int64(i),
-				Username:           site.Username,
-				Name:               site.Name,
-				URLType:            site.URLType,
-				AltDomain:          site.AltDomain,
-				RawJSON:            string(raw),
-			},
-		)
+		q := dbgen.New(db)
+		sid, err := q.UpsertSite(ctx, rid, int64(i), site.Username, site.Name, site.URLType, site.AltDomain, string(raw))
 		if err != nil {
-			return stats, err
+			return err
 		}
 
 		var siteRaw struct {
 			DBs []json.RawMessage `json:"dbs"`
 		}
 		if err = json.Unmarshal(raw, &siteRaw); err != nil {
-			return stats, err
+			return err
 		}
 
 		for j, d := range site.DBs {
-			address, err := DataURL(site, d)
+			address, err := squiglink.DataURL(site, d)
 			if err != nil {
 				if err = s.issue(ctx, r.URL, err); err != nil {
-					return stats, err
+					return err
 				}
 				continue
 			}
 
-			source, err := dbgen.New(db).UpsertSource(
-				ctx,
-				dbgen.UpsertSourceParams{
-					SiteID:     sid,
-					Ordinal:    int64(j),
-					Type:       d.Type,
-					Folder:     d.Folder,
-					DeltaReady: boolInt(bool(d.DeltaReady)),
-					DataURL:    address,
-					RawJSON:    string(siteRaw.DBs[j]),
-				},
-			)
+			var ready int64
+			if d.DeltaReady {
+				ready = 1
+			}
+			source, err := q.UpsertSource(ctx, sid, int64(j), d.Type, d.Folder, ready, address, string(siteRaw.DBs[j]))
 			if err != nil {
-				return stats, err
+				return err
 			}
 
-			o.Logger.Printf("seeding %s (%s): %s", site.Username, d.Type, address)
+			o.Logger.Info("seeding", "site", site.Username, "type", d.Type)
 			if err = s.source(ctx, source, address); err != nil {
-				return stats, err
+				return err
 			}
 		}
 	}
 
 	if !matched && o.Site != "" {
-		return stats, fmt.Errorf("site %q not found", o.Site)
+		return fmt.Errorf("site %q not found", o.Site)
 	}
 
-	if err = storage.RefreshCatalog(ctx, db); err != nil {
-		return stats, err
-	}
-
-	return stats, nil
+	return nil
 }
 
 func (s *seeder) issue(ctx context.Context, address string, err error) error {
@@ -223,20 +205,12 @@ func (s *seeder) issue(ctx context.Context, address string, err error) error {
 		return fmt.Errorf("local cache failure: %w", err)
 	}
 	s.stats.Failures++
-	s.opts.Logger.Printf("skip %s: %v", address, err)
-	e := dbgen.New(s.db).CreateIssue(
-		ctx,
-		dbgen.CreateIssueParams{
-			RunID:   s.run,
-			URL:     address,
-			Message: err.Error(),
-		},
-	)
-	return e
+	s.opts.Logger.Warn("skipping resource", "url", address, "error", err)
+	return dbgen.New(s.db).RecordIssue(ctx, s.run, address, err.Error())
 }
 
 func (s *seeder) source(ctx context.Context, source int64, address string) error {
-	bookURL := fileURL(address, "phone_book.json")
+	bookURL := squiglink.FileURL(address, "phone_book.json")
 
 	r, err := s.cache.fetch(ctx, bookURL)
 	if err != nil {
@@ -251,20 +225,15 @@ func (s *seeder) source(ctx context.Context, source int64, address string) error
 		return err
 	}
 	if r.Status != 200 {
-		return s.issue(ctx, bookURL, fmt.Errorf("HTTP %d", r.Status))
-	}
-
-	var brands []json.RawMessage
-	if err = json.Unmarshal(r.Body, &brands); err != nil {
-		return s.issue(ctx, bookURL, err)
+		return s.issue(ctx, bookURL, s.cache.reject(bookURL, fmt.Errorf("HTTP %d", r.Status)))
 	}
 
 	base, _ := url.Parse(address)
 	base.Path = strings.TrimSuffix(base.Path, "data/")
-	configURL := fileURL(base.String(), "config.js")
+	configURL := squiglink.FileURL(base.String(), "config.js")
 	cfg, err := s.cache.fetch(ctx, configURL)
-	l := layout{Directory: "data/", Channels: []string{"L", "R"}}
-	var configID *int64
+	l := squiglink.Layout{Directory: "data/", Channels: []string{"L", "R"}}
+	var configID sql.NullInt64
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -274,14 +243,14 @@ func (s *seeder) source(ctx context.Context, source int64, address string) error
 			return err
 		}
 	} else {
-		configResourceID, saveErr := saveResource(ctx, s.db, cfg)
-		configID, err = &configResourceID, saveErr
+		configID.Int64, err = saveResource(ctx, s.db, cfg)
+		configID.Valid = true
 		if err != nil {
 			return err
 		}
 
 		if cfg.Status == 200 {
-			l, err = parseLayout(cfg.Body)
+			l, err = squiglink.ParseLayout(cfg.Body)
 			if err != nil {
 				return s.issue(ctx, configURL, err)
 			}
@@ -302,173 +271,27 @@ func (s *seeder) source(ctx context.Context, source int64, address string) error
 		dataURL += "/"
 	}
 
-	book, err := dbgen.New(s.db).UpsertPhoneBook(
-		ctx,
-		dbgen.UpsertPhoneBookParams{
-			SourceID:         source,
-			ResourceID:       rid,
-			ConfigResourceID: nullableID(configID),
-		},
-	)
+	book, err := s.phoneBook(ctx, source, rid, configID, r.Body)
 	if err != nil {
+		return s.cache.reject(bookURL, fmt.Errorf("%s: %w", bookURL, err))
+	}
+	s.stats.Sources++
+	jobs, err := s.pending(ctx, book, dataURL, l)
+	if err != nil || len(jobs) == 0 {
 		return err
 	}
-
-	s.stats.Sources++
-
-	var jobs []measurementJob
-	for bi, raw := range brands {
-		var brand struct {
-			Name   string            `json:"name"`
-			Phones []json.RawMessage `json:"phones"`
-		}
-		if err = json.Unmarshal(raw, &brand); err != nil {
-			if err = s.issue(ctx, bookURL, err); err != nil {
-				return err
-			}
-			continue
-		}
-
-		bid, err := dbgen.New(s.db).UpsertBrand(
-			ctx,
-			dbgen.UpsertBrandParams{
-				PhoneBookID: book,
-				Ordinal:     int64(bi),
-				Name:        brand.Name,
-				RawJSON:     string(raw),
-			})
-		if err != nil {
-			return err
-		}
-
-		for pi, phoneRaw := range brand.Phones {
-			var fields map[string]json.RawMessage
-			if err = json.Unmarshal(phoneRaw, &fields); err != nil {
-				if err = s.issue(ctx, bookURL, err); err != nil {
-					return err
-				}
-				continue
-			}
-
-			scalar := func(key string) string {
-				v := fields[key]
-				var str string
-				if json.Unmarshal(v, &str) == nil {
-					return str
-				}
-				if string(v) == "null" {
-					return ""
-				}
-				return string(v)
-			}
-
-			pid, err := dbgen.New(s.db).UpsertPhone(
-				ctx,
-				dbgen.UpsertPhoneParams{
-					BrandID:     bid,
-					Ordinal:     int64(pi),
-					Name:        scalar("name"),
-					ReviewScore: scalar("reviewScore"),
-					ReviewLink:  scalar("reviewLink"),
-					Price:       scalar("price"),
-					ShopLink:    scalar("shopLink"),
-					RawJSON:     string(phoneRaw),
-				},
-			)
-			if err != nil {
-				return err
-			}
-
-			var files, suffixes StringSlice
-			if v, ok := fields["file"]; ok {
-				if err = json.Unmarshal(v, &files); err != nil {
-					if err = s.issue(ctx, bookURL, err); err != nil {
-						return err
-					}
-					continue
-				}
-			}
-
-			if v, ok := fields["suffix"]; ok {
-				if err = json.Unmarshal(v, &suffixes); err != nil {
-					if err = s.issue(ctx, bookURL, err); err != nil {
-						return err
-					}
-					continue
-				}
-			}
-
-			selected := s.opts.Phone == "" || strings.Contains(strings.ToLower(brand.Name+" "+scalar("name")), strings.ToLower(s.opts.Phone))
-			if selected {
-				s.stats.Phones++
-			}
-
-			for fi, stem := range files {
-				suffix := ""
-				if fi < len(suffixes) {
-					suffix = suffixes[fi]
-				}
-
-				variant, err := dbgen.New(s.db).UpsertVariant(
-					ctx,
-					dbgen.UpsertVariantParams{
-						PhoneID:  pid,
-						Ordinal:  int64(fi),
-						FileStem: stem,
-						Suffix:   suffix,
-					})
-				if err != nil {
-					return err
-				}
-				if !selected {
-					continue
-				}
-
-				for _, ch := range l.Channels {
-					if l.Samples == 0 {
-						jobs = append(
-							jobs,
-							measurementJob{
-								variant: variant,
-								url:     fileURL(dataURL, stem+" "+ch+".txt"),
-								channel: ch,
-								sample:  "",
-							},
-						)
-					} else {
-						for n := 1; n <= l.Samples; n++ {
-							sample := fmt.Sprint(n)
-							jobs = append(
-								jobs,
-								measurementJob{
-									variant: variant,
-									url:     fileURL(dataURL, stem+" "+ch+sample+".txt"),
-									channel: ch,
-									sample:  sample,
-								},
-							)
-						}
-					}
-				}
-			}
-		}
-	}
-
 	return s.measurements(ctx, jobs)
 }
 
 func (s *seeder) measurements(ctx context.Context, jobs []measurementJob) error {
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 
 	work := make(chan measurementJob)
 	results := make(chan measurementResult, s.opts.Workers)
 
 	var wg sync.WaitGroup
-	for i := 0; i < s.opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range min(s.opts.Workers, len(jobs)) {
+		wg.Go(func() {
 			for j := range work {
 				r, err := s.cache.fetch(ctx, j.url)
 				select {
@@ -477,7 +300,7 @@ func (s *seeder) measurements(ctx context.Context, jobs []measurementJob) error 
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	go func() {
@@ -505,41 +328,28 @@ func (s *seeder) measurements(ctx context.Context, jobs []measurementJob) error 
 		}
 
 		if result.err != nil {
-			if err := s.issue(ctx, result.job.url, result.err); err != nil {
-				return err
-			}
+			return fmt.Errorf("%s: %w", result.job.url, result.err)
+		}
+		r := result.resource
+		if r.Status == http.StatusNotFound {
 			continue
 		}
-
-		rid, err := saveResource(ctx, s.db, result.resource)
+		if r.Status < 200 || r.Status >= 300 {
+			return fmt.Errorf("%s: HTTP %d", r.URL, r.Status)
+		}
+		rid, err := saveResource(ctx, s.db, r)
 		if err != nil {
 			return err
 		}
-		if result.resource.Status == http.StatusNotFound {
-			continue
-		}
-
-		good, err := saveMeasurement(ctx, s.db, result.job, result.resource, rid)
+		good, err := saveMeasurement(ctx, s.db, result.job, r, rid)
 		if err != nil {
-			return err
+			return s.cache.reject(r.URL, err)
 		}
 		if good {
 			s.stats.Measurements++
-		}
-
-		if result.resource.Status < 200 || result.resource.Status >= 300 {
-			if err = s.issue(ctx, result.job.url, fmt.Errorf("HTTP %d", result.resource.Status)); err != nil {
-				return err
-			}
+		} else {
+			s.stats.Reused++
 		}
 	}
-
 	return ctx.Err()
-}
-
-func boolInt(value bool) int64 {
-	if value {
-		return 1
-	}
-	return 0
 }

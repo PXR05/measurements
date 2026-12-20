@@ -3,15 +3,19 @@ package main
 import (
 	"context"
 	"flag"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"syscall"
 	"time"
 
 	"measurements/internal/ingest"
+	"measurements/internal/storage"
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	var o ingest.Options
 	flag.StringVar(
 		&o.DataDir, "data-dir", "internal/data", "directory for raw_cache and measurements.sqlite")
@@ -22,22 +26,34 @@ func main() {
 	flag.DurationVar(&o.Timeout, "timeout", 30*time.Second, "HTTP request timeout")
 	flag.BoolVar(&o.Refresh, "refresh", false, "fetch fresh responses; retain previous cache objects and DB snapshots")
 	flag.BoolVar(&o.Offline, "offline", false, "normalize using only the local raw cache")
+	rollback := flag.Int64("rollback", 0, "activate an existing snapshot version without importing")
 	flag.Parse()
 
 	if o.Workers < 1 || o.Workers > 64 {
-		log.Fatal("workers must be between 1 and 64")
+		slog.Error("workers must be between 1 and 64")
+		os.Exit(1)
 	}
 	if o.Timeout <= 0 {
-		log.Fatal("timeout must be positive")
+		slog.Error("timeout must be positive")
+		os.Exit(1)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if *rollback != 0 {
+		if err := storage.Activate(ctx, filepath.Join(o.DataDir, "measurements.sqlite"), *rollback); err != nil {
+			slog.Error("seed failed", "error", err)
+			os.Exit(1)
+		}
+		slog.Info("snapshot activated", "version", *rollback)
+		return
+	}
 	stats, err := ingest.Seed(ctx, o)
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("seed failed", "error", err)
+		os.Exit(1)
 	}
 
-	log.Printf("seed complete: %d sources, %d selected phones, %d newly imported measurements, %d issues", stats.Sources, stats.Phones, stats.Measurements, stats.Failures)
+	slog.Info("seed complete", "sources", stats.Sources, "phones", stats.Phones, "measurements", stats.Measurements, "reused", stats.Reused, "issues", stats.Failures)
 }

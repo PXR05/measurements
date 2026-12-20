@@ -9,15 +9,26 @@ sql:
         package: dbgen
         out: internal/storage/dbgen
         emit_empty_slices: true
+        emit_exported_queries: true
+        omit_unused_structs: true
+        query_parameter_limit: 10
         rename:
           iem_key: IEMKey
-          iem_count: IEMCount
+          iem: IEM
+          iem_brand: IEMBrand
+          source_ids: SourceIDs
+          ids: IDs
+          price_usd: PriceUSD
+          spread_db: SpreadDB
+          distance_db: DistanceDB
+          norm_offset_db: NormOffsetDB
+          similar_price_usd: SimilarPriceUSD
+          similar_iem_key: SimilarIEMKey
           url: URL
           final_url: FinalURL
           url_type: URLType
           data_url: DataURL
           sha256: SHA256
-          http_status: HTTPStatus
           frequency_hz: FrequencyHz
           spl_db: SPLDB
           values_json: ValuesJSON

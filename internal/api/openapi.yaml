@@ -1,0 +1,782 @@
+openapi: 3.1.0
+info: {title: Measurements, version: 1.0.0, description: Read-only IEM catalog. Repeat array parameters in the query
+    string. Suggestions are independent of pagination. Unknown parameters return 400.}
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Check database connectivity
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headHealth
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+  /metrics:
+    get:
+      operationId: metrics
+      summary: Scrape Prometheus metrics
+      responses:
+        '200':
+          description: Success
+          content:
+            text/plain:
+              schema: {type: string}
+    head:
+      operationId: headMetrics
+      responses:
+        '200': {description: Headers only}
+  /openapi.yaml:
+    get:
+      operationId: contract
+      summary: Read this API contract
+      responses:
+        '200':
+          description: Success
+          content:
+            application/yaml:
+              schema: {type: string}
+    head:
+      operationId: headContract
+      responses:
+        '200': {description: Headers only}
+  /api/v1/:
+    get:
+      operationId: index
+      summary: List API routes
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Index'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headIndex
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+  /api/v1/brands:
+    get:
+      operationId: brands
+      summary: Search brands and rank spelling suggestions
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrandPage'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headBrands
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/q'}
+    - {$ref: '#/components/parameters/source'}
+    - {$ref: '#/components/parameters/source_id'}
+    - {$ref: '#/components/parameters/measured'}
+    - {$ref: '#/components/parameters/rig'}
+    - {$ref: '#/components/parameters/limit'}
+    - {$ref: '#/components/parameters/offset'}
+    - {$ref: '#/components/parameters/order'}
+    - {$ref: '#/components/parameters/min_sources'}
+    - {$ref: '#/components/parameters/matches'}
+    - {$ref: '#/components/parameters/brandSort'}
+  /api/v1/brands/{id}:
+    get:
+      operationId: brandIEMs
+      summary: Search models from one brand
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IEMPage'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headBrandIEMs
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/brandID'}
+    - {$ref: '#/components/parameters/q'}
+    - {$ref: '#/components/parameters/source'}
+    - {$ref: '#/components/parameters/source_id'}
+    - {$ref: '#/components/parameters/measured'}
+    - {$ref: '#/components/parameters/rig'}
+    - {$ref: '#/components/parameters/limit'}
+    - {$ref: '#/components/parameters/offset'}
+    - {$ref: '#/components/parameters/order'}
+    - {$ref: '#/components/parameters/min_sources'}
+    - {$ref: '#/components/parameters/matches'}
+    - {$ref: '#/components/parameters/min_price'}
+    - {$ref: '#/components/parameters/max_price'}
+    - {$ref: '#/components/parameters/iemSort'}
+  /api/v1/sources:
+    get:
+      operationId: sources
+      summary: List measurement sources
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SourcePage'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headSources
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/q'}
+    - {$ref: '#/components/parameters/source'}
+    - {$ref: '#/components/parameters/source_id'}
+    - {$ref: '#/components/parameters/measured'}
+    - {$ref: '#/components/parameters/rig'}
+    - {$ref: '#/components/parameters/limit'}
+    - {$ref: '#/components/parameters/offset'}
+    - {$ref: '#/components/parameters/order'}
+    - {$ref: '#/components/parameters/sourceSort'}
+  /api/v1/iems:
+    get:
+      operationId: iems
+      summary: Search models and rank spelling suggestions
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IEMPage'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headIems
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/q'}
+    - {$ref: '#/components/parameters/source'}
+    - {$ref: '#/components/parameters/source_id'}
+    - {$ref: '#/components/parameters/measured'}
+    - {$ref: '#/components/parameters/rig'}
+    - {$ref: '#/components/parameters/limit'}
+    - {$ref: '#/components/parameters/offset'}
+    - {$ref: '#/components/parameters/order'}
+    - {$ref: '#/components/parameters/min_sources'}
+    - {$ref: '#/components/parameters/matches'}
+    - {$ref: '#/components/parameters/min_price'}
+    - {$ref: '#/components/parameters/max_price'}
+    - {$ref: '#/components/parameters/iemSort'}
+    - {$ref: '#/components/parameters/brand'}
+  /api/v1/iems/{id}:
+    get:
+      operationId: iem
+      summary: Get source records, curves and neighbors
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IEMResponse'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headIem
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/iemID'}
+  /api/v1/iems/{id}/similar:
+    get:
+      operationId: similar
+      summary: Filter the nearest 15 acoustic neighbors per rig
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SimilarPage'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headSimilar
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/iemID'}
+    - {$ref: '#/components/parameters/rig'}
+    - {$ref: '#/components/parameters/cheaper'}
+    - {$ref: '#/components/parameters/min_price'}
+    - {$ref: '#/components/parameters/max_price'}
+    - {$ref: '#/components/parameters/min_sources'}
+    - {$ref: '#/components/parameters/max_distance'}
+    - {$ref: '#/components/parameters/similarLimit'}
+    - {$ref: '#/components/parameters/offset'}
+  /api/v1/measurements:
+    get:
+      operationId: measurements
+      summary: List current recordings, optionally filtered by normalized curve availability
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MeasurementPage'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headMeasurements
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/q'}
+    - {$ref: '#/components/parameters/brand'}
+    - {$ref: '#/components/parameters/iem'}
+    - {$ref: '#/components/parameters/source'}
+    - {$ref: '#/components/parameters/source_id'}
+    - {$ref: '#/components/parameters/rig'}
+    - {$ref: '#/components/parameters/channel'}
+    - {$ref: '#/components/parameters/sample'}
+    - {$ref: '#/components/parameters/min_points'}
+    - {$ref: '#/components/parameters/normalized'}
+    - {$ref: '#/components/parameters/limit'}
+    - {$ref: '#/components/parameters/offset'}
+    - {$ref: '#/components/parameters/order'}
+    - {$ref: '#/components/parameters/measurementSort'}
+  /api/v1/measurements/{id}:
+    get:
+      operationId: measurement
+      summary: Get recording metadata
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MeasurementResponse'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headMeasurement
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/measurementID'}
+  /api/v1/measurements/{id}/points:
+    get:
+      operationId: points
+      summary: Read original samples or the normalized grid in Hz
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PointPage'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headPoints
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/measurementID'}
+    - {$ref: '#/components/parameters/min_frequency'}
+    - {$ref: '#/components/parameters/max_frequency'}
+    - {$ref: '#/components/parameters/normalized'}
+    - {$ref: '#/components/parameters/pointLimit'}
+    - {$ref: '#/components/parameters/offset'}
+    - {$ref: '#/components/parameters/order'}
+    - {$ref: '#/components/parameters/pointSort'}
+  /api/v1/measurements/{id}/raw:
+    get:
+      operationId: raw
+      summary: Download original text
+      responses:
+        '200':
+          description: Success
+          content:
+            text/plain:
+              schema: {type: string}
+          headers:
+            ETag:
+              schema: {type: string}
+            Last-Modified:
+              schema: {type: string}
+            Accept-Ranges:
+              schema: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+        '206':
+          description: Requested byte range
+          content:
+            text/plain:
+              schema: {type: string}
+        '304': {description: Unchanged}
+        '416':
+          description: Invalid range
+          content:
+            text/plain:
+              schema: {type: string}
+    head:
+      operationId: headRaw
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+    parameters:
+    - {$ref: '#/components/parameters/measurementID'}
+    - {$ref: '#/components/parameters/Range'}
+    - {$ref: '#/components/parameters/If-None-Match'}
+    - {$ref: '#/components/parameters/If-Modified-Since'}
+components:
+  responses:
+    Error:
+      description: Invalid input (400), missing resource (404), unsupported method (405) or server error (500)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  parameters:
+    brandID:
+      in: path
+      name: id
+      schema: {type: string, pattern: ^brand_, maxLength: 4096}
+      required: true
+    iemID:
+      in: path
+      name: id
+      schema: {type: string, pattern: ^iem_, maxLength: 4096}
+      required: true
+    measurementID:
+      in: path
+      name: id
+      schema: {type: integer, minimum: 1}
+      required: true
+    q:
+      in: query
+      name: q
+      schema: {type: string, maxLength: 500, description: 'Search text, limited to 500 UTF-8 bytes.'}
+    iem:
+      in: query
+      name: iem
+      schema: {type: string, pattern: ^iem_}
+    brand:
+      in: query
+      name: brand
+      schema:
+        type: array
+        items: {type: string, minLength: 1}
+        maxItems: 50
+    source:
+      in: query
+      name: source
+      schema:
+        type: array
+        items: {type: string, minLength: 1}
+        maxItems: 50
+    channel:
+      in: query
+      name: channel
+      schema:
+        type: array
+        items: {type: string, minLength: 1}
+        maxItems: 50
+    sample:
+      in: query
+      name: sample
+      schema:
+        type: array
+        items: {type: string}
+        maxItems: 50
+    source_id:
+      in: query
+      name: source_id
+      schema:
+        type: array
+        items: {type: integer, minimum: 1}
+        maxItems: 50
+    measured:
+      in: query
+      name: measured
+      schema: {type: boolean}
+    normalized:
+      in: query
+      name: normalized
+      schema: {type: boolean}
+    cheaper:
+      in: query
+      name: cheaper
+      schema: {type: boolean}
+    min_price:
+      in: query
+      name: min_price
+      schema: {type: number, minimum: 0}
+    max_price:
+      in: query
+      name: max_price
+      schema: {type: number, minimum: 0}
+    min_frequency:
+      in: query
+      name: min_frequency
+      schema: {type: number, minimum: 0}
+    max_frequency:
+      in: query
+      name: max_frequency
+      schema: {type: number, minimum: 0}
+    max_distance:
+      in: query
+      name: max_distance
+      schema: {type: number, minimum: 0}
+    min_sources:
+      in: query
+      name: min_sources
+      schema: {type: integer, minimum: 0}
+    min_points:
+      in: query
+      name: min_points
+      schema: {type: integer, minimum: 0}
+    matches:
+      in: query
+      name: matches
+      schema: {type: integer, minimum: 0, maximum: 20, default: 5}
+    rig:
+      in: query
+      name: rig
+      schema:
+        type: string
+        enum: ['711', '5128']
+    order:
+      in: query
+      name: order
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: asc
+    offset:
+      in: query
+      name: offset
+      schema: {type: integer, minimum: 0, maximum: 10000000, default: 0}
+    limit:
+      in: query
+      name: limit
+      schema: {type: integer, default: 50, minimum: 1, maximum: 200}
+    pointLimit:
+      in: query
+      name: limit
+      schema: {type: integer, default: 1000, minimum: 1, maximum: 10000}
+    similarLimit:
+      in: query
+      name: limit
+      schema: {type: integer, default: 10, minimum: 1, maximum: 25}
+    brandSort:
+      in: query
+      name: sort
+      schema:
+        type: string
+        default: name
+        enum: [name, iems, sources, measurements]
+    iemSort:
+      in: query
+      name: sort
+      schema:
+        type: string
+        default: name
+        enum: [name, brand, sources, price, measurements]
+    sourceSort:
+      in: query
+      name: sort
+      schema:
+        type: string
+        default: name
+        enum: [name, iems, measurements]
+    measurementSort:
+      in: query
+      name: sort
+      schema:
+        type: string
+        default: id
+        enum: [id, name, brand, points, source, fetched_at]
+    pointSort:
+      in: query
+      name: sort
+      schema:
+        type: string
+        default: index
+        enum: [index, frequency]
+    Range:
+      in: header
+      name: Range
+      schema: {type: string}
+    If-None-Match:
+      in: header
+      name: If-None-Match
+      schema: {type: string}
+    If-Modified-Since:
+      in: header
+      name: If-Modified-Since
+      schema: {type: string}
+  schemas:
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/ErrorDetail'}
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string}
+    Index:
+      type: object
+      required: [version, routes]
+      properties:
+        version: {type: string}
+        routes:
+          type: array
+          items: {type: string}
+    Pagination:
+      type: object
+      required: [limit, offset, total, has_more]
+      properties:
+        limit: {type: integer}
+        offset: {type: integer}
+        total: {type: integer}
+        has_more: {type: boolean}
+    BrandRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string}
+        name: {type: string}
+    Brand:
+      allOf:
+      - {$ref: '#/components/schemas/BrandRef'}
+      - type: object
+        required: [iem_count, source_count]
+        properties:
+          iem_count: {type: integer}
+          source_count: {type: integer}
+    IEMRef:
+      type: object
+      required: [id, name, brand]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        brand: {$ref: '#/components/schemas/BrandRef'}
+    IEM:
+      allOf:
+      - {$ref: '#/components/schemas/IEMRef'}
+      - type: object
+        required: [price_usd, source_count]
+        properties:
+          price_usd:
+            type: [number, 'null']
+          source_count: {type: integer}
+    Similar:
+      allOf:
+      - {$ref: '#/components/schemas/IEM'}
+      - type: object
+        required: [rig_type, distance_db]
+        properties:
+          rig_type: {type: string}
+          distance_db: {type: number}
+    SourceRef:
+      type: object
+      required: [id, username, name, type, folder, data_url]
+      properties:
+        id: {type: integer}
+        username: {type: string}
+        name: {type: string}
+        type: {type: string}
+        folder: {type: string}
+        data_url: {type: string}
+    Source:
+      allOf:
+      - {$ref: '#/components/schemas/SourceRef'}
+      - type: object
+        required: [rig, iem_count, measurement_count]
+        properties:
+          rig: {type: string}
+          iem_count: {type: integer}
+          measurement_count: {type: integer}
+    Recording:
+      type: object
+      required: [id, label, file_stem, channel, sample, point_count, norm_offset_db, url, fetched_at]
+      properties:
+        id: {type: integer}
+        label: {type: string}
+        file_stem: {type: string}
+        channel: {type: string}
+        sample: {type: string}
+        point_count: {type: integer}
+        norm_offset_db:
+          type: [number, 'null']
+        url: {type: string}
+        fetched_at: {type: string}
+    Measurement:
+      allOf:
+      - {$ref: '#/components/schemas/Recording'}
+      - type: object
+        required: [iem, source_id, source, rig]
+        properties:
+          iem: {$ref: '#/components/schemas/IEMRef'}
+          source_id: {type: integer}
+          source: {type: string}
+          rig: {type: string}
+    SourceDetail:
+      allOf:
+      - {$ref: '#/components/schemas/SourceRef'}
+      - type: object
+        required: [rig_description, calibration_file, brand_name, iem_name, price, review_score, review_link, shop_link,
+          measurements]
+        properties:
+          rig_description:
+            type: [string, 'null']
+          calibration_file:
+            type: [string, 'null']
+          brand_name: {type: string}
+          iem_name: {type: string}
+          price: {type: string}
+          review_score: {type: string}
+          review_link: {type: string}
+          shop_link: {type: string}
+          measurements:
+            type: array
+            items: {$ref: '#/components/schemas/Recording'}
+    Point:
+      type: object
+      required: [index, line_number, frequency_hz, spl_db, phase_degrees, values]
+      properties:
+        index: {type: integer}
+        line_number: {type: integer}
+        frequency_hz: {type: number}
+        spl_db: {type: number}
+        phase_degrees:
+          type: [number, 'null']
+        values:
+          type: array
+          items: {type: number}
+    ConsensusPoint:
+      type: object
+      required: [frequency_hz, median_db, min_db, max_db, p25_db, p75_db]
+      properties:
+        frequency_hz: {type: number}
+        median_db: {type: number}
+        min_db: {type: number}
+        max_db: {type: number}
+        p25_db: {type: number}
+        p75_db: {type: number}
+    Consensus:
+      type: object
+      required: [rig_type, source_count, measurement_count, spread_db, points]
+      properties:
+        rig_type: {type: string}
+        source_count: {type: integer}
+        measurement_count: {type: integer}
+        spread_db: {type: number}
+        points:
+          type: array
+          items: {$ref: '#/components/schemas/ConsensusPoint'}
+    IEMDetail:
+      allOf:
+      - {$ref: '#/components/schemas/IEM'}
+      - type: object
+        required: [consensus, similar, sources]
+        properties:
+          consensus:
+            type: array
+            items: {$ref: '#/components/schemas/Consensus'}
+          similar:
+            type: array
+            items: {$ref: '#/components/schemas/Similar'}
+          sources:
+            type: array
+            items: {$ref: '#/components/schemas/SourceDetail'}
+    IEMResponse:
+      type: object
+      required: [data]
+      properties:
+        data: {$ref: '#/components/schemas/IEMDetail'}
+    MeasurementResponse:
+      type: object
+      required: [data]
+      properties:
+        data: {$ref: '#/components/schemas/Measurement'}
+    BrandSuggestion:
+      type: object
+      required: [item, score]
+      properties:
+        item: {$ref: '#/components/schemas/Brand'}
+        score: {type: integer}
+    BrandPage:
+      type: object
+      required: [data, pagination, possible_matches]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Brand'}
+        pagination: {$ref: '#/components/schemas/Pagination'}
+        possible_matches:
+          type: array
+          items: {$ref: '#/components/schemas/BrandSuggestion'}
+    IEMSuggestion:
+      type: object
+      required: [item, score]
+      properties:
+        item: {$ref: '#/components/schemas/IEM'}
+        score: {type: integer}
+    IEMPage:
+      type: object
+      required: [data, pagination, possible_matches]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/IEM'}
+        pagination: {$ref: '#/components/schemas/Pagination'}
+        possible_matches:
+          type: array
+          items: {$ref: '#/components/schemas/IEMSuggestion'}
+    SourcePage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Source'}
+        pagination: {$ref: '#/components/schemas/Pagination'}
+    MeasurementPage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Measurement'}
+        pagination: {$ref: '#/components/schemas/Pagination'}
+    PointPage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Point'}
+        pagination: {$ref: '#/components/schemas/Pagination'}
+    SimilarPage:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/Similar'}
+        pagination: {$ref: '#/components/schemas/Pagination'}

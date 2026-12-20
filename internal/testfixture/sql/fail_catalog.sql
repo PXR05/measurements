@@ -1,0 +1,4 @@
+CREATE TRIGGER fail BEFORE INSERT ON phone_catalog
+BEGIN
+    SELECT RAISE(ABORT,'fail');
+END;

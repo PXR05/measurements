@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"measurements/internal/ingest/squiglink"
 	"measurements/internal/storage"
+	"measurements/internal/storage/curves"
 	"measurements/internal/storage/dbgen"
 )
 
@@ -22,15 +25,6 @@ func openStore(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if version > 1 {
-		db.Close()
-		return nil, fmt.Errorf("database schema %d is newer than supported version 1", version)
-	}
 	if err = storage.InitSchema(context.Background(), db); err != nil {
 		db.Close()
 		return nil, err
@@ -43,92 +37,116 @@ func jsonText(value any) string {
 	return string(data)
 }
 
-func nullableID(id *int64) sql.NullInt64 {
-	if id == nil {
-		return sql.NullInt64{}
+func saveResource(ctx context.Context, db *sql.DB, r resource) (int64, error) {
+	q := dbgen.New(db)
+	id, err := q.FindResource(ctx, r.URL, r.SHA256, int64(r.Status))
+	if err != sql.ErrNoRows {
+		return id, err
 	}
-	return sql.NullInt64{Int64: *id, Valid: true}
+	return q.InsertResource(ctx, r.URL, r.SHA256, int64(r.Status), r.FinalURL,
+		r.FetchedAt.Format(time.RFC3339Nano), jsonText(r.Headers), r.BodyPath, r.Body)
 }
 
-func saveResource(ctx context.Context, db *sql.DB, r resource) (int64, error) {
-	return dbgen.New(db).UpsertResource(
-		ctx,
-		dbgen.UpsertResourceParams{
-			URL:         r.URL,
-			SHA256:      r.SHA256,
-			Status:      int64(r.Status),
-			FinalURL:    r.FinalURL,
-			FetchedAt:   r.FetchedAt.Format(time.RFC3339Nano),
-			HeadersJSON: jsonText(r.Headers),
-			CachePath:   r.BodyPath, Body: r.Body,
-		})
+func (s *seeder) phoneBook(ctx context.Context, source, rid int64, config sql.NullInt64, body []byte) (int64, error) {
+	id, err := dbgen.New(s.db).FindBook(ctx, source, rid, config)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
+	var brands []json.RawMessage
+	if err = json.Unmarshal(body, &brands); err != nil {
+		return 0, err
+	}
+	if len(brands) == 0 {
+		return 0, errors.New("empty phone book")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	q := dbgen.New(tx)
+	book, err := q.InsertBook(ctx, source, rid, config)
+	if err != nil {
+		return 0, err
+	}
+	for bi, raw := range brands {
+		var brand struct {
+			Name   string            `json:"name"`
+			Phones []json.RawMessage `json:"phones"`
+		}
+		if err = json.Unmarshal(raw, &brand); err != nil {
+			return 0, err
+		}
+
+		bid, err := q.InsertBrand(ctx, book, int64(bi), brand.Name, string(raw))
+		if err != nil {
+			return 0, err
+		}
+
+		for pi, phoneRaw := range brand.Phones {
+			var phone struct {
+				Name, ReviewScore, ReviewLink, Price, ShopLink squiglink.Scalar
+				File, Suffix                                   squiglink.StringSlice
+			}
+			if err = json.Unmarshal(phoneRaw, &phone); err != nil {
+				return 0, err
+			}
+			pid, err := q.InsertPhone(ctx, bid, int64(pi), string(phone.Name), string(phone.ReviewScore),
+				string(phone.ReviewLink), string(phone.Price), string(phone.ShopLink), string(phoneRaw))
+			if err != nil {
+				return 0, err
+			}
+
+			for fi, stem := range phone.File {
+				suffix := ""
+				if fi < len(phone.Suffix) {
+					suffix = phone.Suffix[fi]
+				}
+
+				err := q.InsertVariant(ctx, pid, int64(fi), stem, suffix)
+				if err != nil {
+					return 0, err
+				}
+			}
+		}
+	}
+	return book, tx.Commit()
 }
 
 func saveMeasurement(ctx context.Context, db *sql.DB, job measurementJob, r resource, resourceID int64) (bool, error) {
-	exists, err := dbgen.New(db).HasMeasurement(
-		ctx,
-		dbgen.HasMeasurementParams{
-			VariantID:  job.variant,
-			Channel:    job.channel,
-			Sample:     job.sample,
-			ResourceID: resourceID,
-		})
+	exists, err := dbgen.New(db).HasMeasurement(ctx, job.variant, job.channel, job.sample, resourceID)
 	if err != nil || exists {
 		return false, err
 	}
 
-	var points []Point
-	var issues []string
-
-	if r.Status >= 200 && r.Status < 300 {
-		points, issues = ParseMeasurement(r.Body)
-	} else {
-		issues = []string{fmt.Sprintf("HTTP %d", r.Status)}
+	points, issues := curves.Parse(r.Body)
+	if len(points) == 0 {
+		return false, fmt.Errorf("%s: no numeric measurement points", r.URL)
 	}
-
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 
 	defer tx.Rollback()
-	queries := dbgen.New(tx)
-	id, err := queries.CreateMeasurement(ctx, dbgen.CreateMeasurementParams{
-		VariantID:       job.variant,
-		Channel:         job.channel,
-		Sample:          job.sample,
-		ResourceID:      resourceID,
-		ParseIssuesJSON: jsonText(issues),
-		PointCount:      int64(len(points)),
-	})
+	q := dbgen.New(tx)
+	id, err := q.InsertMeasurement(ctx, job.variant, job.channel, job.sample, resourceID, jsonText(issues), int64(len(points)))
 	if err != nil {
 		return false, err
 	}
-
-	for i, point := range points {
-		var phase sql.NullFloat64
-		if point.Phase != nil {
-			phase = sql.NullFloat64{
-				Float64: *point.Phase,
-				Valid:   true,
-			}
-		}
-		err = queries.InsertPoint(
-			ctx,
-			dbgen.InsertPointParams{
-				MeasurementID: id,
-				Ordinal:       int64(i),
-				LineNumber:    int64(point.Line),
-				FrequencyHz:   point.Frequency,
-				SPLDB:         point.SPL,
-				PhaseDegrees:  phase,
-				ValuesJSON:    jsonText(point.Values),
-			},
-		)
-		if err != nil {
+	insert, err := tx.PrepareContext(ctx, dbgen.InsertPoint)
+	if err != nil {
+		return false, err
+	}
+	defer insert.Close()
+	for i, p := range points {
+		if _, err = insert.ExecContext(ctx, id, i, p.Line, p.Frequency, p.SPL, p.Phase, jsonText(p.Values)); err != nil {
 			return false, err
 		}
 	}
-
-	return len(points) > 0, tx.Commit()
+	values, offset, _ := curves.Resample(points)
+	if err = q.InsertCurve(ctx, id, offset, curves.EncodeCurve(values)); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }

@@ -101,21 +101,6 @@ CREATE TABLE IF NOT EXISTS measurement_points (
  values_json TEXT NOT NULL,
  PRIMARY KEY(measurement_id, ordinal)
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS iem_identity_decisions (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- kind TEXT NOT NULL CHECK(kind IN ('merge', 'dismiss')),
- left_brand TEXT NOT NULL, left_name TEXT NOT NULL,
- right_brand TEXT NOT NULL, right_name TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS iem_identity_aliases (
- brand_key TEXT NOT NULL, iem_key TEXT NOT NULL,
- canonical_brand TEXT NOT NULL, canonical_name TEXT NOT NULL,
- PRIMARY KEY (brand_key, iem_key)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS brand_identity_aliases (
- brand_key TEXT PRIMARY KEY,
- canonical_brand TEXT NOT NULL
-) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS phone_catalog (
  record_id INTEGER PRIMARY KEY REFERENCES phones(id),
  source_id INTEGER NOT NULL REFERENCES sources(id),
@@ -129,8 +114,6 @@ CREATE TABLE IF NOT EXISTS phone_catalog (
  iem_key TEXT NOT NULL,
  brand TEXT NOT NULL,
  name TEXT NOT NULL,
- raw_brand_key TEXT NOT NULL,
- raw_iem_key TEXT NOT NULL,
  raw_brand TEXT NOT NULL,
  raw_name TEXT NOT NULL,
  price TEXT NOT NULL,
@@ -139,6 +122,17 @@ CREATE TABLE IF NOT EXISTS phone_catalog (
  review_link TEXT NOT NULL,
  shop_link TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recording_catalog (
+ id INTEGER PRIMARY KEY REFERENCES measurements(id),
+ record_id INTEGER NOT NULL REFERENCES phone_catalog(record_id) ON DELETE CASCADE,
+ channel TEXT NOT NULL,
+ sample TEXT NOT NULL,
+ point_count INTEGER NOT NULL,
+ fetched_at TEXT NOT NULL,
+ normalized INTEGER NOT NULL,
+ search_text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS recording_phone ON recording_catalog(record_id);
 CREATE TABLE IF NOT EXISTS measurement_curves (
  measurement_id INTEGER PRIMARY KEY REFERENCES measurements(id),
  norm_offset_db REAL NOT NULL,
@@ -172,9 +166,33 @@ CREATE TABLE IF NOT EXISTS iem_similarities (
  distance_db REAL NOT NULL,
  PRIMARY KEY (brand_key, iem_key, rig_type, rank)
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS resource_timestamps ON resources(id, fetched_at);
-CREATE INDEX IF NOT EXISTS phones_name ON phones(name);
 CREATE INDEX IF NOT EXISTS measurement_frequency ON measurement_points(measurement_id,frequency_hz);
-CREATE INDEX IF NOT EXISTS phone_catalog_brand_iem ON phone_catalog(brand_key, iem_key, source_id, brand, name);
-CREATE INDEX IF NOT EXISTS phone_catalog_iem ON phone_catalog(iem_key, brand_key, source_id, brand, name);
-PRAGMA user_version = 1;
+CREATE INDEX IF NOT EXISTS phone_catalog_brand_iem ON phone_catalog(brand_key, iem_key, source_id);
+CREATE INDEX IF NOT EXISTS phone_catalog_source ON phone_catalog(source_id);
+CREATE TABLE IF NOT EXISTS catalog_state (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ revision INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO catalog_state VALUES (1, 0);
+
+CREATE VIEW IF NOT EXISTS current_measurements AS
+SELECT m.*, r.url, r.fetched_at FROM measurements m
+JOIN resources r ON r.id = m.resource_id
+WHERE m.point_count > 0 AND r.status BETWEEN 200 AND 299
+  AND m.id = (
+    SELECT max(newer.id) FROM measurements newer
+    WHERE newer.variant_id = m.variant_id AND newer.channel = m.channel AND newer.sample = m.sample
+  );
+
+CREATE TABLE IF NOT EXISTS import_state (
+ id INTEGER PRIMARY KEY,
+ book_id INTEGER NOT NULL,
+ measurement_id INTEGER NOT NULL,
+ scope TEXT NOT NULL,
+ started INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO import_state VALUES (1, 0, 0, '', 0);
+
+UPDATE import_state SET measurement_id = -1
+WHERE id = 1 AND (SELECT user_version FROM pragma_user_version) = 2;
+PRAGMA user_version = 3;
