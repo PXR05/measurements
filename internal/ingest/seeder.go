@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"measurements/internal/ingest/squiglink"
+	"measurements/internal/storage"
 	"measurements/internal/storage/dbgen"
 )
 
@@ -28,15 +29,35 @@ type Options struct {
 	Offline, Refresh     bool
 	Client               *http.Client
 	Logger               *slog.Logger
+	Progress             func(Progress)
 }
 type Stats struct{ Sources, Phones, Measurements, Reused, Failures int }
-type seeder struct {
-	db    *sql.DB
-	cache cache
-	opts  Options
-	run   int64
-	stats Stats
+
+type Progress struct {
+	Phase   string `json:"phase"`
+	Message string `json:"message,omitempty"`
+	Stats   Stats  `json:"stats"`
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
 }
+
+type seeder struct {
+	db     *sql.DB
+	cache  cache
+	opts   Options
+	run    int64
+	stats  Stats
+	denied bool
+	done   int
+	total  int
+}
+
+func (s *seeder) report(phase, message string) {
+	if s.opts.Progress != nil {
+		s.opts.Progress(Progress{Phase: phase, Message: message, Stats: s.stats, Done: s.done, Total: s.total})
+	}
+}
+
 type measurementJob struct {
 	variant              int64
 	url, channel, sample string
@@ -71,6 +92,12 @@ func Seed(ctx context.Context, o Options) (Stats, error) {
 		o.Logger = slog.Default()
 	}
 
+	unlock, err := storage.Lock(o.DataDir)
+	if err != nil {
+		return stats, err
+	}
+	defer unlock()
+
 	base := filepath.Join(o.DataDir, "measurements.sqlite")
 	db, err := openStore(base)
 	if err != nil {
@@ -88,6 +115,7 @@ func Seed(ctx context.Context, o Options) (Stats, error) {
 		},
 	}
 
+	s.report("resuming", "checking previous import state")
 	if err = s.resume(ctx); err != nil {
 		return stats, err
 	}
@@ -97,8 +125,9 @@ func Seed(ctx context.Context, o Options) (Stats, error) {
 		return stats, err
 	}
 
+	s.report("importing", "loading registry and sources")
 	err = s.importSources(ctx)
-	if err == nil && s.stats.Sources == 0 {
+	if err == nil && s.stats.Sources == 0 && !s.denied {
 		err = errors.New("no usable sources")
 	}
 	status := "complete"
@@ -111,7 +140,20 @@ func Seed(ctx context.Context, o Options) (Stats, error) {
 	if err != nil || finishErr != nil {
 		return s.stats, errors.Join(err, finishErr)
 	}
-	return s.stats, s.publish(ctx, base)
+	if s.stats.Sources == 0 {
+		s.report("complete", "access denied; no catalog changes published")
+		return s.stats, nil
+	}
+	s.report("publishing", "rebuilding catalog and similarity index")
+	curation, curationErr := storage.LoadCuration(o.DataDir)
+	if curationErr != nil {
+		return s.stats, curationErr
+	}
+	if err := s.publish(ctx, base, curation); err != nil {
+		return s.stats, err
+	}
+	s.report("complete", "import finished")
+	return s.stats, nil
 }
 
 func (s *seeder) importSources(ctx context.Context) error {
@@ -126,6 +168,9 @@ func (s *seeder) importSources(ctx context.Context) error {
 		return err
 	}
 
+	if r.Status == http.StatusForbidden {
+		return s.forbidden(ctx, r.URL)
+	}
 	if r.Status != http.StatusOK {
 		return s.cache.reject(r.URL, fmt.Errorf("registry: HTTP %d", r.Status))
 	}
@@ -153,6 +198,7 @@ func (s *seeder) importSources(ctx context.Context) error {
 			continue
 		}
 		matched = true
+		s.report("sources", fmt.Sprintf("site %s", site.Username))
 
 		q := dbgen.New(db)
 		sid, err := q.UpsertSite(ctx, rid, int64(i), site.Username, site.Name, site.URLType, site.AltDomain, string(raw))
@@ -199,6 +245,11 @@ func (s *seeder) importSources(ctx context.Context) error {
 	return nil
 }
 
+func (s *seeder) forbidden(ctx context.Context, address string) error {
+	s.denied = true
+	return s.issue(ctx, address, fmt.Errorf("HTTP 403: access denied"))
+}
+
 func (s *seeder) issue(ctx context.Context, address string, err error) error {
 	var local cacheError
 	if errors.As(err, &local) {
@@ -224,6 +275,9 @@ func (s *seeder) source(ctx context.Context, source int64, address string) error
 	if err != nil {
 		return err
 	}
+	if r.Status == http.StatusForbidden {
+		return s.forbidden(ctx, bookURL)
+	}
 	if r.Status != 200 {
 		return s.issue(ctx, bookURL, s.cache.reject(bookURL, fmt.Errorf("HTTP %d", r.Status)))
 	}
@@ -231,6 +285,9 @@ func (s *seeder) source(ctx context.Context, source int64, address string) error
 	base, _ := url.Parse(address)
 	base.Path = strings.TrimSuffix(base.Path, "data/")
 	configURL := squiglink.FileURL(base.String(), "config.js")
+	if strings.EqualFold(base.Hostname(), hangoutHost) {
+		configURL = s.hangoutConfig(ctx, base.String(), configURL)
+	}
 	cfg, err := s.cache.fetch(ctx, configURL)
 	l := squiglink.Layout{Directory: "data/", Channels: []string{"L", "R"}}
 	var configID sql.NullInt64
@@ -278,8 +335,11 @@ func (s *seeder) source(ctx context.Context, source int64, address string) error
 	s.stats.Sources++
 	jobs, err := s.pending(ctx, book, dataURL, l)
 	if err != nil || len(jobs) == 0 {
+		s.report("fetching", fmt.Sprintf("%d measurements reused", s.stats.Reused))
 		return err
 	}
+	s.total += len(jobs)
+	s.report("fetching", fmt.Sprintf("%d measurements queued", len(jobs)))
 	return s.measurements(ctx, jobs)
 }
 
@@ -331,6 +391,17 @@ func (s *seeder) measurements(ctx context.Context, jobs []measurementJob) error 
 			return fmt.Errorf("%s: %w", result.job.url, result.err)
 		}
 		r := result.resource
+		s.done++
+		s.report("fetching", result.job.url)
+		if r.Status == http.StatusForbidden {
+			if isHangoutData(r.URL) {
+				continue
+			}
+			if err := s.forbidden(ctx, r.URL); err != nil {
+				return err
+			}
+			continue
+		}
 		if r.Status == http.StatusNotFound {
 			continue
 		}
@@ -343,7 +414,14 @@ func (s *seeder) measurements(ctx context.Context, jobs []measurementJob) error 
 		}
 		good, err := saveMeasurement(ctx, s.db, result.job, r, rid)
 		if err != nil {
-			return s.cache.reject(r.URL, err)
+			rejected := s.cache.reject(r.URL, err)
+			if !errors.Is(err, errNoNumericPoints) {
+				return rejected
+			}
+			if issueErr := s.issue(ctx, r.URL, rejected); issueErr != nil {
+				return issueErr
+			}
+			continue
 		}
 		if good {
 			s.stats.Measurements++

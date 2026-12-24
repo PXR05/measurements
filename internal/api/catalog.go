@@ -132,8 +132,8 @@ type entry struct {
 }
 
 func (a *API) snapshot(ctx context.Context) (*catalogIndex, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.indexMu.Lock()
+	defer a.indexMu.Unlock()
 	if a.index != nil {
 		return a.index, nil
 	}

@@ -44,6 +44,14 @@ func (w *response) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+func (w *response) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *response) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func WithMetrics(next http.Handler, log *slog.Logger) http.Handler {
 	m := metrics{requests: map[string]uint64{}, durations: map[string]histogram{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

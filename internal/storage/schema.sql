@@ -175,10 +175,16 @@ CREATE TABLE IF NOT EXISTS catalog_state (
 );
 INSERT OR IGNORE INTO catalog_state VALUES (1, 0);
 
-CREATE VIEW IF NOT EXISTS current_measurements AS
+CREATE TABLE IF NOT EXISTS hidden_measurements (
+  id INTEGER PRIMARY KEY
+);
+
+DROP VIEW IF EXISTS current_measurements;
+CREATE VIEW current_measurements AS
 SELECT m.*, r.url, r.fetched_at FROM measurements m
 JOIN resources r ON r.id = m.resource_id
 WHERE m.point_count > 0 AND r.status BETWEEN 200 AND 299
+  AND m.id NOT IN (SELECT id FROM hidden_measurements)
   AND m.id = (
     SELECT max(newer.id) FROM measurements newer
     WHERE newer.variant_id = m.variant_id AND newer.channel = m.channel AND newer.sample = m.sample

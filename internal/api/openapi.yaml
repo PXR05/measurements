@@ -335,6 +335,210 @@ paths:
     - {$ref: '#/components/parameters/Range'}
     - {$ref: '#/components/parameters/If-None-Match'}
     - {$ref: '#/components/parameters/If-Modified-Since'}
+  /api/v1/library:
+    parameters:
+    - {in: query, name: rig, required: true, schema: {type: string, enum: ['711', '5128']}}
+    get:
+      operationId: library
+      summary: Catalog models and consensus responses for one rig
+      responses:
+        '200':
+          description: Catalog models and consensus responses for one rig
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headLibrary
+      responses:
+        '200': {description: Success}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/quality:
+    parameters:
+    - {in: query, name: rig, required: true, schema: {type: string, enum: ['711', '5128']}}
+    get:
+      operationId: quality
+      summary: Channel differences and source offsets for one rig
+      responses:
+        '200':
+          description: Channel differences and source offsets for one rig
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headQuality
+      responses:
+        '200': {description: Success}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/iems/{id}/traces:
+    parameters:
+    - {$ref: '#/components/parameters/iemID'}
+    get:
+      operationId: traces
+      summary: Individual recording responses for a model
+      responses:
+        '200':
+          description: Individual recording responses for a model
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headTraces
+      responses:
+        '200': {description: Success}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/dashboard:
+    get:
+      operationId: dashboard
+      summary: Headline metrics and consensus curves for the active snapshot
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DashboardResponse'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headDashboard
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+  /api/v1/analytics:
+    get:
+      operationId: analytics
+      summary: Filtered analytics for the active snapshot
+      parameters:
+      - {$ref: '#/components/parameters/rig'}
+      - {$ref: '#/components/parameters/brand'}
+      - {$ref: '#/components/parameters/min_price'}
+      - {$ref: '#/components/parameters/max_price'}
+      - {$ref: '#/components/parameters/min_sources'}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnalyticsResponse'}
+        default: {$ref: '#/components/responses/Error'}
+    head:
+      operationId: headAnalytics
+      responses:
+        '200': {description: Headers only}
+        default: {description: Request failed}
+  /api/v1/analytics/brands:
+    get:
+      operationId: analyticsBrands
+      summary: Filtered, sorted, paginated brand analytics with band offsets
+      parameters:
+      - {$ref: '#/components/parameters/rig'}
+      - {$ref: '#/components/parameters/brand'}
+      - {$ref: '#/components/parameters/min_price'}
+      - {$ref: '#/components/parameters/max_price'}
+      - {$ref: '#/components/parameters/min_sources'}
+      - {name: q, in: query, schema: {type: string}}
+      - {name: sort, in: query, schema: {type: string}}
+      - {name: order, in: query, schema: {type: string, enum: [asc, desc]}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      - {name: all, in: query, schema: {type: string, enum: ['1']}}
+      - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
+      responses:
+        '200': {description: Paginated JSON or CSV download}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/analytics/sources:
+    get:
+      operationId: analyticsSources
+      summary: Filtered, sorted, paginated source analytics
+      parameters:
+      - {$ref: '#/components/parameters/rig'}
+      - {$ref: '#/components/parameters/brand'}
+      - {$ref: '#/components/parameters/min_price'}
+      - {$ref: '#/components/parameters/max_price'}
+      - {$ref: '#/components/parameters/min_sources'}
+      - {name: q, in: query, schema: {type: string}}
+      - {name: sort, in: query, schema: {type: string}}
+      - {name: order, in: query, schema: {type: string, enum: [asc, desc]}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      - {name: all, in: query, schema: {type: string, enum: ['1']}}
+      - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
+      responses:
+        '200': {description: Paginated JSON or CSV download}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/analytics/alternatives:
+    get:
+      operationId: analyticsAlternatives
+      summary: Filtered, sorted, paginated lower-priced tuning alternatives
+      parameters:
+      - {$ref: '#/components/parameters/rig'}
+      - {$ref: '#/components/parameters/brand'}
+      - {$ref: '#/components/parameters/min_price'}
+      - {$ref: '#/components/parameters/max_price'}
+      - {$ref: '#/components/parameters/min_sources'}
+      - {name: q, in: query, schema: {type: string}}
+      - {name: sort, in: query, schema: {type: string}}
+      - {name: order, in: query, schema: {type: string, enum: [asc, desc]}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      - {name: all, in: query, schema: {type: string, enum: ['1']}}
+      - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
+      responses:
+        '200': {description: Paginated JSON or CSV download}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/analytics/spread:
+    get:
+      operationId: analyticsSpread
+      summary: Filtered, sorted, paginated repeated-measurement spread rows
+      parameters:
+      - {$ref: '#/components/parameters/rig'}
+      - {$ref: '#/components/parameters/brand'}
+      - {$ref: '#/components/parameters/min_price'}
+      - {$ref: '#/components/parameters/max_price'}
+      - {$ref: '#/components/parameters/min_sources'}
+      - {name: q, in: query, schema: {type: string}}
+      - {name: sort, in: query, schema: {type: string}}
+      - {name: order, in: query, schema: {type: string, enum: [asc, desc]}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      - {name: all, in: query, schema: {type: string, enum: ['1']}}
+      - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
+      responses:
+        '200': {description: Paginated JSON or CSV download}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/analytics/outliers:
+    get:
+      operationId: analyticsOutliers
+      summary: Filtered, sorted, paginated models ranked by RMS distance from rig median
+      parameters:
+      - {$ref: '#/components/parameters/rig'}
+      - {$ref: '#/components/parameters/brand'}
+      - {$ref: '#/components/parameters/min_price'}
+      - {$ref: '#/components/parameters/max_price'}
+      - {$ref: '#/components/parameters/min_sources'}
+      - {name: q, in: query, schema: {type: string}}
+      - {name: sort, in: query, schema: {type: string}}
+      - {name: order, in: query, schema: {type: string, enum: [asc, desc]}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500}}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      - {name: all, in: query, schema: {type: string, enum: ['1']}}
+      - {name: format, in: query, schema: {type: string, enum: [json, csv]}}
+      responses:
+        '200': {description: Paginated JSON or CSV download}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/events:
+    get:
+      operationId: events
+      summary: Server-Sent Events stream of snapshot updates
+      description: Emits `hello` on connect and `snapshot` whenever the active snapshot version changes.
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        default: {$ref: '#/components/responses/Error'}
 components:
   responses:
     Error:
@@ -780,3 +984,46 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Similar'}
         pagination: {$ref: '#/components/schemas/Pagination'}
+
+    SnapshotRef:
+      type: object
+      properties:
+        version: {type: integer}
+        generated_at: {type: string, format: date-time}
+    HistogramBucket:
+      type: object
+      required: [label, count]
+      properties:
+        label: {type: string}
+        count: {type: integer}
+    DashboardResponse:
+      type: object
+      properties:
+        snapshot: {$ref: '#/components/schemas/SnapshotRef'}
+        summary: {type: object, description: Headline counts, price histogram, top brands and per-rig consensus curves.}
+        sources: {type: array, items: {type: object}}
+        recent_runs: {type: array, items: {type: object}}
+        issues: {type: integer}
+        quality: {type: object}
+    AnalyticsResponse:
+      type: object
+      properties:
+        generated_at: {type: string, format: date-time}
+        snapshot: {$ref: '#/components/schemas/SnapshotRef'}
+        filters: {type: object}
+        summary: {type: object, description: Filtered headline counts, histograms and consensus curves.}
+        profiles:
+          type: array
+          description: Per-rig band quartiles and catalog medians, price tiers and recording spread statistics.
+          items: {type: object}
+        price_matches:
+          type: array
+          maxItems: 10
+          description: Closest selected same-rig neighbors priced at least 25% lower.
+          items: {type: object}
+        similarity: {type: object}
+        spread_histogram: {type: object}
+        scatter: {type: array, maxItems: 600, items: {type: object}}
+        brands: {type: array, items: {type: object}}
+        sources: {type: array, items: {type: object}}
+        quality: {type: object}

@@ -42,10 +42,19 @@ func Publish(ctx context.Context, db *sql.DB, base string, version int64) error 
 	if _, err := db.ExecContext(ctx, copySnapshot, path); err != nil {
 		return err
 	}
-	return Activate(ctx, base, version)
+	return activate(ctx, base, version)
 }
 
 func Activate(ctx context.Context, base string, version int64) error {
+	unlock, err := Lock(filepath.Dir(base))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return activate(ctx, base, version)
+}
+
+func activate(ctx context.Context, base string, version int64) error {
 	db, err := Open(SnapshotPath(base, version), true)
 	if err != nil {
 		return err

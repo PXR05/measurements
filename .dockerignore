@@ -6,5 +6,6 @@
 !internal
 !internal/**
 internal/data
+internal/ui/node_modules
 internal/testfixture
 **/*_test.go

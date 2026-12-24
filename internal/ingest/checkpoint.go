@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -12,6 +13,41 @@ import (
 	"measurements/internal/storage"
 	"measurements/internal/storage/dbgen"
 )
+
+func PublishPartial(ctx context.Context, dir string) (int64, error) {
+	base := filepath.Join(dir, "measurements.sqlite")
+	unlock, err := storage.Lock(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	current, err := storage.Current(base)
+	if err != nil {
+		return 0, err
+	}
+	if current != base {
+		return 0, fmt.Errorf("snapshot already published; resume the import instead")
+	}
+	db, err := storage.Open(base, true)
+	if err != nil {
+		return 0, err
+	}
+	var ready bool
+	err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM import_state WHERE id = 1 AND scope <> '')
+		AND EXISTS(SELECT 1 FROM current_measurements)`).Scan(&ready)
+	db.Close()
+	if err != nil {
+		return 0, err
+	}
+	if !ready {
+		return 0, fmt.Errorf("no unfinished import with saved measurements")
+	}
+	c, err := storage.LoadCuration(dir)
+	if err != nil {
+		return 0, err
+	}
+	return storage.RepublishCuration(ctx, base, c)
+}
 
 func (s *seeder) resume(ctx context.Context) error {
 	q := dbgen.New(s.db)
@@ -34,14 +70,14 @@ func (s *seeder) resume(ctx context.Context) error {
 	return err
 }
 
-func (s *seeder) publish(ctx context.Context, base string) error {
+func (s *seeder) publish(ctx context.Context, base string, curation storage.Curation) error {
 	q := dbgen.New(s.db)
 	dirty, err := q.HasChanges(ctx)
 	if err != nil {
 		return err
 	}
 	if _, err := os.Stat(base + ".current"); dirty || os.IsNotExist(err) {
-		if err = storage.RefreshCatalog(ctx, s.db); err != nil {
+		if err = storage.RefreshCatalogWithCuration(ctx, s.db, curation); err != nil {
 			return err
 		}
 		version, err := q.CatalogVersion(ctx)

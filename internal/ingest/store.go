@@ -16,6 +16,8 @@ import (
 	"measurements/internal/storage/dbgen"
 )
 
+var errNoNumericPoints = errors.New("no numeric measurement points")
+
 func openStore(path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, err
@@ -121,7 +123,7 @@ func saveMeasurement(ctx context.Context, db *sql.DB, job measurementJob, r reso
 
 	points, issues := curves.Parse(r.Body)
 	if len(points) == 0 {
-		return false, fmt.Errorf("%s: no numeric measurement points", r.URL)
+		return false, fmt.Errorf("%s: %w", r.URL, errNoNumericPoints)
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

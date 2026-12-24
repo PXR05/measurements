@@ -32,7 +32,7 @@ func Parse(data []byte) ([]Point, []string) {
 			continue
 		}
 
-		fields := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
+		fields := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' })
 		values := make([]float64, 0, len(fields))
 		for _, f := range fields {
 			v, err := strconv.ParseFloat(f, 64)

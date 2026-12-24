@@ -147,7 +147,6 @@ func ParseLayout(data []byte) (Layout, error) {
 var sourceSetting = regexp.MustCompile(`\b(rig_description|measurement_calibration_file)\s*=\s*("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')`)
 var jsEscapes = strings.NewReplacer(`\'`, `'`, `\/`, `/`, `\"`, `\"`, `"`, `\"`)
 
-// SourceDetails returns the rig description and calibration file declared in config.js.
 func SourceDetails(config []byte) (rig, calibration *string) {
 	for _, m := range sourceSetting.FindAllStringSubmatch(jsComment.ReplaceAllString(string(config), "$1"), -1) {
 		inner := m[2][1 : len(m[2])-1]

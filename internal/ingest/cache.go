@@ -117,64 +117,60 @@ func (c *cache) fetch(ctx context.Context, address string) (resource, error) {
 		return resource{}, fmt.Errorf("not cached: %s", address)
 	}
 
+	hangout := isHangoutData(address)
 	var r resource
 	for attempt := 0; attempt < 3; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-		if err != nil {
-			return r, err
-		}
-
-		req.Header.Set("User-Agent", "measurements-seeder/1.0")
-		if cached.Status == 200 {
-			if tag := cached.Headers.Get("ETag"); tag != "" {
-				req.Header.Set("If-None-Match", tag)
-			}
-			if date := cached.Headers.Get("Last-Modified"); date != "" {
-				req.Header.Set("If-Modified-Since", date)
-			}
-		}
-		resp, err := c.client.Do(req)
-		if err != nil {
-			if ctx.Err() != nil {
-				return r, ctx.Err()
-			}
-
-			if attempt == 2 {
-				return r, err
-			}
-		} else {
+		resp, key, err := c.attempt(ctx, address, hangout, cached)
+		if err == nil {
 			body, readErr := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			if readErr != nil {
 				return r, readErr
 			}
 
-			if resp.StatusCode == http.StatusNotModified && cached.Status == 200 {
-				cached.FetchedAt = time.Now().UTC()
-				data, _ := json.Marshal(cached)
-				if err = storage.AtomicWrite(index, data); err != nil {
-					return cached, cacheError{err}
+			if hangout && resp.StatusCode == http.StatusOK {
+				body, err = decryptHangout(body, key)
+				if err != nil {
+					err = fmt.Errorf("%s: decrypt: %w", address, err)
 				}
-				return c.read(cached)
 			}
-			r = resource{
-				URL:       address,
-				FinalURL:  resp.Request.URL.String(),
-				Status:    resp.StatusCode,
-				Headers:   resp.Header.Clone(),
-				FetchedAt: time.Now().UTC(),
-				SHA256:    digest(body),
-				Body:      body,
-			}
-			r.BodyPath = filepath.Join("objects", r.SHA256+".body")
+			if err == nil {
+				if resp.StatusCode == http.StatusNotModified && cached.Status == 200 {
+					cached.FetchedAt = time.Now().UTC()
+					data, _ := json.Marshal(cached)
+					if err = storage.AtomicWrite(index, data); err != nil {
+						return cached, cacheError{err}
+					}
+					return c.read(cached)
+				}
+				r = resource{
+					URL:       address,
+					FinalURL:  resp.Request.URL.String(),
+					Status:    resp.StatusCode,
+					Headers:   resp.Header.Clone(),
+					FetchedAt: time.Now().UTC(),
+					SHA256:    digest(body),
+					Body:      body,
+				}
+				r.BodyPath = filepath.Join("objects", r.SHA256+".body")
 
-			if r.Status == 200 || r.Status == 404 {
-				if err = c.persist(r, index); err != nil {
-					return r, err
+				if r.Status == 200 || r.Status == 404 || hangout && r.Status == http.StatusForbidden {
+					if err = c.persist(r, index); err != nil {
+						return r, err
+					}
+				}
+				if resp.StatusCode != 429 && resp.StatusCode < 500 || attempt == 2 {
+					return r, nil
 				}
 			}
-			if resp.StatusCode != 429 && resp.StatusCode < 500 || attempt == 2 {
-				return r, nil
+		}
+
+		if err != nil {
+			if ctx.Err() != nil {
+				return r, ctx.Err()
+			}
+			if attempt == 2 {
+				return r, err
 			}
 		}
 
@@ -188,4 +184,28 @@ func (c *cache) fetch(ctx context.Context, address string) (resource, error) {
 		}
 	}
 	return r, nil
+}
+
+func (c *cache) attempt(ctx context.Context, address string, hangout bool, cached resource) (*http.Response, string, error) {
+	if hangout {
+		return hangoutRequest(ctx, c.client, address)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("User-Agent", "measurements-seeder/1.0")
+	if cached.Status == 200 {
+		if tag := cached.Headers.Get("ETag"); tag != "" {
+			req.Header.Set("If-None-Match", tag)
+		}
+		if date := cached.Headers.Get("Last-Modified"); date != "" {
+			req.Header.Set("If-Modified-Since", date)
+		}
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	return resp, "", nil
 }

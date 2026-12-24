@@ -39,7 +39,7 @@ type consensusEntry struct {
 	sourceCount      int64
 	measurementCount int64
 	spreadDB         float64
-	curves           [5][]float32 // median, min, max, p25, p75
+	curves           [5][]float32
 	simVector        []float32
 }
 

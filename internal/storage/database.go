@@ -86,7 +86,7 @@ func InitSchema(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if version == 1 {
-		if err = rebuild(ctx, tx); err != nil {
+		if err = rebuild(ctx, tx, Curation{}); err != nil {
 			return err
 		}
 	}
@@ -94,23 +94,18 @@ func InitSchema(ctx context.Context, db *sql.DB) error {
 }
 
 func RefreshCatalog(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = rebuild(ctx, tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return RefreshCatalogWithCuration(ctx, db, Curation{})
 }
 
-func rebuild(ctx context.Context, tx *sql.Tx) error {
+func rebuild(ctx context.Context, tx *sql.Tx, c Curation) error {
 	q := dbgen.New(tx)
 	if err := q.ClearCatalog(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, populate); err != nil {
+		return err
+	}
+	if err := applyCuration(ctx, tx, c); err != nil {
 		return err
 	}
 	if err := refreshAnalytics(ctx, tx); err != nil {
