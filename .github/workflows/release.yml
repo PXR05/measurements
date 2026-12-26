@@ -31,7 +31,10 @@ jobs:
           tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
           base="ghcr.io/${GITHUB_REPOSITORY,,}"
           image="${base}:${tag}"
-          docker build -t "$image" .
+          docker build \
+            --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -t "$image" .
           docker run --rm "$image" /server -h
           docker push "$image"
           if [ "${tag#*-}" = "$tag" ]; then
