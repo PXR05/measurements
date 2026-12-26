@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -99,7 +100,7 @@ func TestSeedHangoutSource(t *testing.T) {
 		return b.String()
 	}
 
-	var encrypted int
+	var encrypted atomic.Int64
 	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `[{"username":"crinacle","name":"Hangout.Audio","urlType":"altDomain","altDomain":"https://graph.hangout.audio","dbs":[{"type":"5128","folder":"/iem/5128/"}]}]`)
 	}))
@@ -141,7 +142,7 @@ func TestSeedHangoutSource(t *testing.T) {
 				break
 			}
 			ch := strings.TrimSuffix(strings.TrimPrefix(path, prefix), ".txt")
-			encrypted++
+			encrypted.Add(1)
 			rec.Header().Set("Content-Type", "text/html; charset=UTF-8")
 			rec.Write(encryptHangoutForTest(t, curve(ch), key))
 		default:
@@ -164,8 +165,8 @@ func TestSeedHangoutSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Sources != 1 || stats.Measurements != 2 || encrypted != 2 {
-		t.Fatalf("first seed: stats=%+v encrypted=%d", stats, encrypted)
+	if stats.Sources != 1 || stats.Measurements != 2 || encrypted.Load() != 2 {
+		t.Fatalf("first seed: stats=%+v encrypted=%d", stats, encrypted.Load())
 	}
 
 	o.Offline = true
@@ -173,8 +174,8 @@ func TestSeedHangoutSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Measurements != 0 || stats.Reused != 2 || encrypted != 2 {
-		t.Fatalf("offline seed: stats=%+v encrypted=%d", stats, encrypted)
+	if stats.Measurements != 0 || stats.Reused != 2 || encrypted.Load() != 2 {
+		t.Fatalf("offline seed: stats=%+v encrypted=%d", stats, encrypted.Load())
 	}
 }
 
@@ -208,7 +209,7 @@ func TestSeedHangoutHeadphones(t *testing.T) {
 		return b.String()
 	}
 
-	var encrypted int
+	var encrypted atomic.Int64
 	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `[{"username":"crinacle","name":"Hangout.Audio","urlType":"altDomain","altDomain":"https://graph.hangout.audio","dbs":[{"type":"IEMs","folder":"/headphones/"}]}]`)
 	}))
@@ -254,7 +255,7 @@ func TestSeedHangoutHeadphones(t *testing.T) {
 				http.Error(rec, "Access denied", http.StatusForbidden)
 				break
 			}
-			encrypted++
+			encrypted.Add(1)
 			rec.Header().Set("Content-Type", "text/html; charset=UTF-8")
 			rec.Write(encryptHangoutForTest(t, curve(ch, sample), key))
 		default:
@@ -277,8 +278,8 @@ func TestSeedHangoutHeadphones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Sources != 1 || stats.Measurements != 5 || encrypted != 5 || stats.Failures != 0 {
-		t.Fatalf("first seed: stats=%+v encrypted=%d", stats, encrypted)
+	if stats.Sources != 1 || stats.Measurements != 5 || encrypted.Load() != 5 || stats.Failures != 0 {
+		t.Fatalf("first seed: stats=%+v encrypted=%d", stats, encrypted.Load())
 	}
 
 	o.Offline = true
@@ -286,7 +287,7 @@ func TestSeedHangoutHeadphones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Measurements != 0 || stats.Reused != 5 || encrypted != 5 || stats.Failures != 0 {
-		t.Fatalf("offline seed: stats=%+v encrypted=%d", stats, encrypted)
+	if stats.Measurements != 0 || stats.Reused != 5 || encrypted.Load() != 5 || stats.Failures != 0 {
+		t.Fatalf("offline seed: stats=%+v encrypted=%d", stats, encrypted.Load())
 	}
 }

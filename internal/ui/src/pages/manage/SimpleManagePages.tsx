@@ -227,6 +227,17 @@ export function ReviewPage() {
     });
   };
 
+  const stageMany = (pairs: [ReviewCandidate, ReviewCandidate][]) => {
+    setStagedMerges((prev) => {
+      const next = { ...prev };
+      for (const [left, right] of pairs) {
+        const key = pairKey(left, right);
+        next[key] = { direction: "right", from: left, to: right };
+      }
+      return next;
+    });
+  };
+
   const toggleHide = (id: number) => {
     setStagedHides((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
@@ -412,6 +423,24 @@ export function ReviewPage() {
           <span className="inline-flex items-center px-4 text-muted font-mono text-[11px] whitespace-nowrap border-t lg:border-t-0 lg:border-l border-edge min-h-11">
             {fmtInt(suggestions.length)} shown
           </span>
+          <ActionBar className="border-t lg:border-t-0 lg:border-l border-edge [&>*]:flex-1 lg:[&>*]:flex-none">
+            <Button
+              flush
+              variant="secondary"
+              disabled={!visibleSuggestions.length || applyMutation.isPending}
+              onClick={() => stageMany(visibleSuggestions)}
+            >
+              Merge page →
+            </Button>
+            <Button
+              flush
+              variant="secondary"
+              disabled={!suggestions.length || applyMutation.isPending}
+              onClick={() => stageMany(suggestions)}
+            >
+              Merge all →
+            </Button>
+          </ActionBar>
         </Toolbar>
         {!suggestions.length ? (
           <EmptyState title="No duplicate suggestions" />
@@ -421,85 +450,87 @@ export function ReviewPage() {
             <table className="w-full border-separate border-spacing-0">
               <thead>
                 <tr>
-                  <th className={TH_CLASS}>Model A</th>
-                  <th className={TH_CLASS}>Model B</th>
-                  <th className={cn(TH_CLASS, "text-right")}>Action</th>
+                  <th className={cn(TH_CLASS, "w-1/2 border-r border-edge")}>Model A</th>
+                  <th className={cn(TH_CLASS, "w-1/2")}>Model B</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleSuggestions.map(([left, right], i) => {
                   const staged = stagedMerges[pairKey(left, right)];
                   return (
-                    <tr
-                      key={`${pairKey(left, right)}-${i}`}
-                      className={cn(
-                        staged ? "bg-accent/10 hover:bg-accent/15" : "hover:bg-surface-2/60",
-                      )}
-                    >
-                      <td className={TD_CLASS}>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <strong
-                            className={cn(
-                              staged?.direction === "right" && "line-through opacity-70",
-                            )}
-                          >
-                            {left.name}
-                          </strong>
-                          {staged?.direction === "left" && (
-                            <StatusTag status="active">keep</StatusTag>
-                          )}
-                          {staged?.direction === "right" && (
-                            <StatusTag status="running">merge →</StatusTag>
-                          )}
-                        </div>
-                        <div className="text-muted font-mono text-[11px]">
-                          {left.brand_key} / {left.iem_key}
-                        </div>
-                      </td>
-                      <td className={TD_CLASS}>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <strong
-                            className={cn(
-                              staged?.direction === "left" && "line-through opacity-70",
-                            )}
-                          >
-                            {right.name}
-                          </strong>
-                          {staged?.direction === "right" && (
-                            <StatusTag status="active">keep</StatusTag>
-                          )}
-                          {staged?.direction === "left" && (
-                            <StatusTag status="running">← merge</StatusTag>
-                          )}
-                        </div>
-                        <div className="text-muted font-mono text-[11px]">
-                          {right.brand_key} / {right.iem_key}
-                        </div>
-                      </td>
-                      <ActionCell minWidth="min-w-[14.5rem]">
-                        <Button
-                          flush
-                          variant={staged?.direction === "left" ? "primary" : "secondary"}
-                          className="px-3"
+                    <tr key={`${pairKey(left, right)}-${i}`}>
+                      <td className="p-0 border-b border-r border-edge align-top">
+                        <button
+                          type="button"
+                          disabled={applyMutation.isPending}
                           aria-pressed={staged?.direction === "left"}
                           title="Keep Model A, merge Model B into Model A"
-                          disabled={applyMutation.isPending}
                           onClick={() => stageMerge(left, right, "left")}
+                          className={cn(
+                            "block w-full h-full text-left px-4 py-2.5 border-0 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2",
+                            staged?.direction === "left"
+                              ? "bg-accent/15 hover:bg-accent/20 shadow-[inset_3px_0_var(--px-accent)]"
+                              : staged?.direction === "right"
+                                ? "bg-surface-2/40 hover:bg-surface-2/70 opacity-75"
+                                : "bg-transparent hover:bg-surface-2/80",
+                          )}
                         >
-                          ← Merge left
-                        </Button>
-                        <Button
-                          flush
-                          variant={staged?.direction === "right" ? "primary" : "secondary"}
-                          className="px-3"
+                          <div className="flex flex-wrap items-center gap-2">
+                            <strong
+                              className={cn(
+                                staged?.direction === "right" && "line-through opacity-70",
+                              )}
+                            >
+                              {left.name}
+                            </strong>
+                            {staged?.direction === "left" && (
+                              <StatusTag status="active">keep</StatusTag>
+                            )}
+                            {staged?.direction === "right" && (
+                              <StatusTag status="running">merge →</StatusTag>
+                            )}
+                          </div>
+                          <div className="text-muted font-mono text-[11px]">
+                            {left.brand_key} / {left.iem_key}
+                          </div>
+                        </button>
+                      </td>
+                      <td className="p-0 border-b border-edge align-top">
+                        <button
+                          type="button"
+                          disabled={applyMutation.isPending}
                           aria-pressed={staged?.direction === "right"}
                           title="Keep Model B, merge Model A into Model B"
-                          disabled={applyMutation.isPending}
                           onClick={() => stageMerge(left, right, "right")}
+                          className={cn(
+                            "block w-full h-full text-left px-4 py-2.5 border-0 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2",
+                            staged?.direction === "right"
+                              ? "bg-accent/15 hover:bg-accent/20 shadow-[inset_3px_0_var(--px-accent)]"
+                              : staged?.direction === "left"
+                                ? "bg-surface-2/40 hover:bg-surface-2/70 opacity-75"
+                                : "bg-transparent hover:bg-surface-2/80",
+                          )}
                         >
-                          Merge right →
-                        </Button>
-                      </ActionCell>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <strong
+                              className={cn(
+                                staged?.direction === "left" && "line-through opacity-70",
+                              )}
+                            >
+                              {right.name}
+                            </strong>
+                            {staged?.direction === "right" && (
+                              <StatusTag status="active">keep</StatusTag>
+                            )}
+                            {staged?.direction === "left" && (
+                              <StatusTag status="running">← merge</StatusTag>
+                            )}
+                          </div>
+                          <div className="text-muted font-mono text-[11px]">
+                            {right.brand_key} / {right.iem_key}
+                          </div>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}

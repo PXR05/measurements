@@ -16,8 +16,22 @@ WITH latest_books AS (
 ), entries AS (
     SELECT p.id, s.id AS source_id, st.username, st.name AS source_name,
         s.type, s.folder, s.data_url, pb.config_resource_id,
-        trim(b.name, char(9)||char(10)||char(13)||' ') AS brand,
-        trim(p.name, char(9)||char(10)||char(13)||' ') AS model,
+        trim(
+            CASE
+                WHEN json_valid(trim(b.name)) AND json_type(trim(b.name)) = 'array' AND json_type(trim(b.name), '$[0]') = 'text'
+                THEN json_extract(trim(b.name), '$[0]')
+                ELSE b.name
+            END,
+            char(9)||char(10)||char(13)||' '
+        ) AS brand,
+        trim(
+            CASE
+                WHEN json_valid(trim(p.name)) AND json_type(trim(p.name)) = 'array' AND json_type(trim(p.name), '$[0]') = 'text'
+                THEN json_extract(trim(p.name), '$[0]')
+                ELSE p.name
+            END,
+            char(9)||char(10)||char(13)||' '
+        ) AS model,
         p.price, replace(trim(p.price, '$ '), ',', '') AS amount,
         p.review_score, p.review_link, p.shop_link
     FROM latest_books pb

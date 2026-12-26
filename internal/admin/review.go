@@ -18,7 +18,7 @@ type candidate struct {
 
 func canonical(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || r == '+' {
 			return unicode.ToLower(r)
 		}
 		return -1

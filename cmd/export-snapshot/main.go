@@ -864,6 +864,11 @@ func buildDashboard(
 	}
 }
 
+func canonID(s string) string {
+	r := strings.NewReplacer(" ", "", "-", "", "_", "", ".", "")
+	return r.Replace(strings.ToLower(s))
+}
+
 func buildFeatured(
 	version int64,
 	hz []float64,
@@ -871,13 +876,22 @@ func buildFeatured(
 	items []*modelItem,
 ) map[string]any {
 	byLowerID := make(map[string]*modelItem, len(items))
+	byCanonID := make(map[string]*modelItem, len(items))
 	for _, m := range items {
 		byLowerID[strings.ToLower(m.ID)] = m
+		ck := canonID(m.ID)
+		if byCanonID[ck] == nil {
+			byCanonID[ck] = m
+		}
 	}
 	picked := []*modelItem{}
 	seen := map[string]bool{}
 	for _, id := range heroFeaturedIDs {
-		if m := byLowerID[id]; m != nil && !seen[m.ID] {
+		m := byLowerID[id]
+		if m == nil {
+			m = byCanonID[canonID(id)]
+		}
+		if m != nil && !seen[m.ID] {
 			seen[m.ID] = true
 			picked = append(picked, m)
 		}

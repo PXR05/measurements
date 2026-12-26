@@ -47,10 +47,16 @@ type Scalar string
 
 func (s *Scalar) UnmarshalJSON(data []byte) error {
 	var value string
-	if err := json.Unmarshal(data, &value); err != nil {
-		value = string(data)
+	if err := json.Unmarshal(data, &value); err == nil {
+		*s = Scalar(value)
+		return nil
 	}
-	*s = Scalar(value)
+	var list []string
+	if err := json.Unmarshal(data, &list); err == nil && len(list) > 0 {
+		*s = Scalar(list[0])
+		return nil
+	}
+	*s = Scalar(string(data))
 	return nil
 }
 

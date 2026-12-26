@@ -1,6 +1,9 @@
 package squiglink
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestSourceDetails(t *testing.T) {
 	check := func(name, input string, wantRig, wantCal string, hasRig, hasCal bool) {
@@ -19,4 +22,17 @@ func TestSourceDetails(t *testing.T) {
 	check("empty string", `const rig_description = ""; const measurement_calibration_file = '';`, "", "", false, false)
 	check("url unchanged", `const measurement_calibration_file = 'https://a/b';`, "", "https://a/b", false, true)
 	check("last wins", `rig_description = "old"; rig_description = "new";`, "new", "", true, false)
+}
+
+func TestScalarUnmarshalJSON(t *testing.T) {
+	var s Scalar
+	if err := json.Unmarshal([]byte(`"Hexa"`), &s); err != nil || s != "Hexa" {
+		t.Fatalf("string: got %q err=%v", s, err)
+	}
+	if err := json.Unmarshal([]byte(`["Hexa"]`), &s); err != nil || s != "Hexa" {
+		t.Fatalf("array: got %q err=%v", s, err)
+	}
+	if err := json.Unmarshal([]byte(`123`), &s); err != nil || s != "123" {
+		t.Fatalf("number: got %q err=%v", s, err)
+	}
 }
