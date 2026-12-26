@@ -1,11 +1,17 @@
 name: Container release
-on: workflow_call
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ''
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
     outputs:
       image: ${{ steps.push.outputs.image }}
@@ -19,12 +25,29 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: push
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          base="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="${base}:${tag}"
           docker build -t "$image" .
           docker run --rm "$image" /server -h
           docker push "$image"
+          if [ "${tag#*-}" = "$tag" ]; then
+            docker tag "$image" "${base}:latest"
+            docker push "${base}:latest"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "image=$(docker image inspect "$image" -f '{{index .RepoDigests 0}}')" >> "$GITHUB_OUTPUT"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.push.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --generate-notes --title "$TAG"
+          fi
 
   deploy:
     needs: publish

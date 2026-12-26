@@ -49,4 +49,4 @@ Mount the `data` volume read-write when using the management console. Back up `m
 - **Upgrading from schema 1**: stop the server and back up first; manual aliases are removed and merged IDs may change.
 - **Health**: [`/health`](http://127.0.0.1:8080/health) checks DB access.
 - **Metrics**: [`/metrics`](http://127.0.0.1:8080/metrics) exposes request counts, latency, and active requests (keep internal).
-- **Releases**: `v*` tags trigger container builds in [release.yml](../.github/workflows/release.yml) to GHCR. Deployment requires a configured runner and `DEPLOY_ENABLED=true`.
+- **Releases**: Bump [VERSION](../VERSION) on `main` to automatically tag `v<version>`, build and push the GHCR image (plus `:latest` for stable versions without a `-` prerelease suffix), and create a GitHub Release with generated notes. Manual `v*` tag pushes also trigger [release.yml](../.github/workflows/release.yml). Deployment requires a configured runner and `DEPLOY_ENABLED=true`.
