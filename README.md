@@ -7,6 +7,7 @@ A Go API and web UI for exploring, comparing, and analyzing in-ear monitor (IEM)
 ## Quick start
 
 ```sh
+npm ci --prefix internal/ui && npm run build --prefix internal/ui
 go run ./cmd/seed -data-dir ./data
 ADMIN_PASSWORD=password go run ./cmd/server -db ./data/measurements.sqlite
 ```

@@ -10,6 +10,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: internal/ui/package-lock.json
+      - run: npm ci --prefix internal/ui
+      - run: npm run build --prefix internal/ui
       - run: go vet ./...
       - run: go test -race ./...
       - run: docker compose --profile tools config --quiet

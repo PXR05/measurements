@@ -19,6 +19,7 @@
 coverage.html
 
 **/node_modules/
+/internal/ui/assets/
 /internal/ui/dist/
 .wrangler
 .dev.vars*
